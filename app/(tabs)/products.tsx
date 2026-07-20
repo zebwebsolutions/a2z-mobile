@@ -34,15 +34,18 @@ export default function ProductsScreen() {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'warning' } | null>(null);
   const mountedRef = useRef(true);
   const requestInFlightRef = useRef(false);
   const hasMoreRef = useRef(true);
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     fetchProducts('', 1);
     return () => {
       mountedRef.current = false;
+      if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
     };
   }, []);
 
@@ -126,8 +129,14 @@ export default function ProductsScreen() {
       Haptics.notificationAsync(
         Haptics.NotificationFeedbackType.Warning
       );
+      if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+      setFeedback({ message: 'Stock limit reached', type: 'warning' });
+      feedbackTimer.current = setTimeout(() => setFeedback(null), 1800);
     } else {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+      setFeedback({ message: `${item.name} added to cart`, type: 'success' });
+      feedbackTimer.current = setTimeout(() => setFeedback(null), 1800);
     }
   };
 
@@ -152,6 +161,17 @@ export default function ProductsScreen() {
         value={search}
         onChangeText={setSearch}
       />
+
+      {feedback && (
+        <View
+          style={[
+            styles.feedback,
+            feedback.type === 'success' ? styles.feedbackSuccess : styles.feedbackWarning,
+          ]}
+        >
+          <Text style={styles.feedbackText}>{feedback.message}</Text>
+        </View>
+      )}
 
       {/* LIST */}
       {loading ? (
@@ -258,6 +278,27 @@ const styles = StyleSheet.create({
     padding: 14,
     fontSize: 16,
     marginBottom: 12,
+  },
+  feedback: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 10,
+  },
+  feedbackSuccess: {
+    backgroundColor: '#dcfce7',
+    borderWidth: 1,
+    borderColor: '#86efac',
+  },
+  feedbackWarning: {
+    backgroundColor: '#fef3c7',
+    borderWidth: 1,
+    borderColor: '#fcd34d',
+  },
+  feedbackText: {
+    color: '#111827',
+    fontWeight: '600',
+    fontSize: 13,
   },
   empty: {
     textAlign: 'center',

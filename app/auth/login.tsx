@@ -1,15 +1,15 @@
 import { View, Text, TextInput, Pressable, StyleSheet, Alert } from 'react-native';
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/src/store/auth.store';
 
 export default function Login() {
-  const router = useRouter();
   const login = useAuthStore((s) => s.login);
   const loading = useAuthStore((s) => s.loading);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleLogin = async () => {
     if (loading) return;
@@ -34,7 +34,6 @@ export default function Login() {
     }
   };
 
-
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Sign In</Text>
@@ -48,13 +47,26 @@ export default function Login() {
         style={styles.input}
       />
 
-      <TextInput
-        placeholder="Password"
-        secureTextEntry
-        value={password}
-        onChangeText={setPassword}
-        style={styles.input}
-      />
+      <View style={styles.passwordWrapper}>
+        <TextInput
+          placeholder="Password"
+          secureTextEntry={!showPassword}
+          value={password}
+          onChangeText={setPassword}
+          style={styles.passwordInput}
+        />
+        <Pressable
+          style={styles.passwordToggle}
+          onPress={() => setShowPassword((current) => !current)}
+          hitSlop={10}
+        >
+          <Ionicons
+            name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+            size={20}
+            color="#6b7280"
+          />
+        </Pressable>
+      </View>
 
       <Pressable
         style={styles.button}
@@ -88,6 +100,23 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 8,
     marginBottom: 12,
+  },
+  passwordWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    marginBottom: 12,
+    paddingRight: 12,
+  },
+  passwordInput: {
+    flex: 1,
+    padding: 14,
+  },
+  passwordToggle: {
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   button: {
     backgroundColor: '#000',

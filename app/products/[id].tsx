@@ -1,6 +1,6 @@
 import { View, ActivityIndicator, Alert } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/src/services/api";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ProductForm from "@/src/components/ProductForm";
@@ -14,12 +14,7 @@ export default function EditProductScreen() {
   const [saving, setSaving] = useState(false);
   const [product, setProduct] = useState<any>(null);
 
-  useEffect(() => {
-    if (!id) return;
-    loadProduct();
-  }, [id]);
-
-  const loadProduct = async () => {
+  const loadProduct = useCallback(async () => {
     try {
       const res = await api.get(`/products/${id}`);
       setProduct(res.data);
@@ -29,7 +24,12 @@ export default function EditProductScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id, router]);
+
+  useEffect(() => {
+    if (!id) return;
+    loadProduct();
+  }, [id, loadProduct]);
 
   const submit = async (formData: FormData) => {
     try {

@@ -1,27 +1,49 @@
-import { View, Text, Pressable, FlatList, StyleSheet } from 'react-native';
-import { useEffect } from 'react';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { View, Text, Pressable, FlatList, StyleSheet, Alert } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { useIsFocused } from '@react-navigation/native';
 
 import { findProductByBarcode } from '@/src/services/barcode.service';
 import { useSalesStore } from '@/src/stores/sales.store';
+import { useScanStore } from '@/src/stores/scan.store';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export default function Sales() {
   const router = useRouter();
-  const { barcode } = useLocalSearchParams<{ barcode?: string }>();
+  const isFocused = useIsFocused();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const scannedBarcode = useScanStore((s) => s.barcode);
 
   const cart = useSalesStore((s) => s.cart);
   const addItem = useSalesStore((s) => s.addItem);
   const increment = useSalesStore((s) => s.increment);
   const decrement = useSalesStore((s) => s.decrement);
   const total = useSalesStore((s) => s.total());
+  const clearScannedBarcode = useScanStore((s) => s.clear);
 
   const safeTotal = Number(total || 0);
+  const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'warning' } | null>(null);
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showFeedback = (message: string, type: 'success' | 'warning' = 'success') => {
+    if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+    setFeedback({ message, type });
+    feedbackTimer.current = setTimeout(() => setFeedback(null), 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+    };
+  }, []);
 
   const openScanner = () => {
+    clearScannedBarcode();
     router.push({
       pathname: '/modal',
-      params: { returnTo: '/sales' },
+      params: { returnTo: 'back' },
     });
   };
 
@@ -30,16 +52,19 @@ export default function Sales() {
   };
 
   useEffect(() => {
-    if (!barcode) return;
-
-    let cancelled = false;
+    if (!isFocused) return;
+    if (!scannedBarcode) return;
+    const barcode = String(scannedBarcode);
+    let active = true;
 
     (async () => {
       try {
         const result = await findProductByBarcode(barcode);
 
-        if (!result || cancelled) {
-          alert('Barcode not found');
+        if (!active) return;
+
+        if (!result) {
+          Alert.alert('Not found', 'Barcode not found');
           return;
         }
 
@@ -54,51 +79,70 @@ export default function Sales() {
 
         if (success) {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          showFeedback(`${result.name} added to cart`, 'success');
         } else {
           Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Warning
           );
-          alert('Stock limit reached');
+          showFeedback('Stock limit reached', 'warning');
         }
       } catch (e) {
-        alert('Failed to scan product');
+        if (!active) return;
+        showFeedback('Failed to scan product', 'warning');
+      } finally {
+        if (active) {
+          clearScannedBarcode();
+        }
       }
     })();
 
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [barcode]);
+  }, [isFocused, scannedBarcode, addItem, clearScannedBarcode]);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isDark && styles.containerDark]}>
       {/* TITLE */}
-      <Text style={styles.title}>New Sale</Text>
+      <Text style={[styles.title, isDark && styles.textPrimaryDark]}>New Sale</Text>
 
       {/* SCAN BUTTON */}
       <Pressable style={styles.scanButton} onPress={openScanner}>
         <Text style={styles.scanText}>Scan Barcode</Text>
       </Pressable>
 
+      {feedback && (
+        <View
+          style={[
+            styles.feedback,
+            feedback.type === 'success' ? styles.feedbackSuccess : styles.feedbackWarning,
+          ]}
+        >
+          <Text style={styles.feedbackText}>{feedback.message}</Text>
+        </View>
+      )}
+
       {/* CART */}
       <FlatList
         data={cart}
         keyExtractor={(item) => item.barcode}
         ListEmptyComponent={
-          <Text style={styles.empty}>Scan a product to start a sale</Text>
+          <Text style={[styles.empty, isDark && styles.textMutedDark]}>
+            Scan a product to start a sale
+          </Text>
         }
         renderItem={({ item }) => (
-          <View style={styles.cartItem}>
+          <View style={[styles.cartItem, isDark && styles.cartItemDark]}>
             {/* LEFT: NAME + PRICE */}
             <View style={styles.itemInfo}>
               <Text
-                style={styles.itemName}
+                style={[styles.itemName, isDark && styles.textPrimaryDark]}
                 numberOfLines={2}
                 ellipsizeMode="tail"
               >
                 {item.name}
               </Text>
-              <Text style={styles.itemPrice}>
+              <Text style={[styles.itemPrice, isDark && styles.textMutedDark]}>
                 {item.price.toFixed(2)} KWD
               </Text>
             </View>
@@ -106,10 +150,10 @@ export default function Sales() {
             {/* RIGHT: QTY CONTROLS */}
             <View style={styles.qtyRow}>
               <Pressable onPress={() => decrement(item.barcode)}>
-                <Text style={styles.qtyBtn}>−</Text>
+                <Text style={[styles.qtyBtn, isDark && styles.textPrimaryDark]}>−</Text>
               </Pressable>
 
-              <Text style={styles.qty}>{item.qty}</Text>
+              <Text style={[styles.qty, isDark && styles.textPrimaryDark]}>{item.qty}</Text>
 
               <Pressable
                 onPress={() => {
@@ -119,13 +163,14 @@ export default function Sales() {
                     Haptics.notificationAsync(
                       Haptics.NotificationFeedbackType.Warning
                     );
-                    alert('Stock limit reached');
+                    showFeedback('Stock limit reached', 'warning');
                   } else {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    showFeedback(`${item.name} quantity updated`, 'success');
                   }
                 }}
               >
-                <Text style={styles.qtyBtn}>+</Text>
+                <Text style={[styles.qtyBtn, isDark && styles.textPrimaryDark]}>+</Text>
               </Pressable>
             </View>
           </View>
@@ -134,8 +179,8 @@ export default function Sales() {
       />
 
       {/* CHECKOUT BAR */}
-      <View style={styles.checkoutBar}>
-        <Text style={styles.total}>
+      <View style={[styles.checkoutBar, isDark && styles.checkoutBarDark]}>
+        <Text style={[styles.total, isDark && styles.textPrimaryDark]}>
           Total: {safeTotal.toFixed(2)} KWD
         </Text>
 
@@ -159,6 +204,10 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 16,
     paddingBottom: 120, // space for sticky bar
+    backgroundColor: '#fff',
+  },
+  containerDark: {
+    backgroundColor: '#0b1220',
   },
   title: {
     fontSize: 22,
@@ -176,6 +225,27 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 18,
     fontWeight: '700',
+  },
+  feedback: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 12,
+  },
+  feedbackSuccess: {
+    backgroundColor: '#dcfce7',
+    borderWidth: 1,
+    borderColor: '#86efac',
+  },
+  feedbackWarning: {
+    backgroundColor: '#fef3c7',
+    borderWidth: 1,
+    borderColor: '#fcd34d',
+  },
+  feedbackText: {
+    color: '#111827',
+    fontWeight: '600',
+    fontSize: 13,
   },
   empty: {
     marginTop: 40,
@@ -233,6 +303,10 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: '#eee',
   },
+  checkoutBarDark: {
+    backgroundColor: '#111827',
+    borderColor: '#1f2937',
+  },
   total: {
     fontSize: 18,
     fontWeight: '700',
@@ -251,5 +325,14 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.5,
+  },
+  cartItemDark: {
+    borderColor: '#1f2937',
+  },
+  textPrimaryDark: {
+    color: '#f9fafb',
+  },
+  textMutedDark: {
+    color: '#9ca3af',
   },
 });

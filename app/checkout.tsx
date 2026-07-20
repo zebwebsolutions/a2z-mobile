@@ -7,12 +7,17 @@ import {
   StyleSheet,
   Alert,
   ScrollView,
+  Platform,
+  Modal,
+  TouchableOpacity,
+  useColorScheme,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSalesStore } from '@/src/stores/sales.store';
 import { submitOrder } from '@/src/services/order.service'; 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Picker } from '@react-native-picker/picker';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function CheckoutScreen() {
   const router = useRouter();
@@ -28,6 +33,23 @@ export default function CheckoutScreen() {
   const [discount, setDiscount] = useState('');
   const [loading, setLoading] = useState(false);
   const [processingMethod, setProcessingMethod] = useState<'cash' | 'card' | null>(null);
+  const placeholderTextColor = '#6b7280';
+  const [showCustomerTypeModal, setShowCustomerTypeModal] = useState(false);
+  const [showReceiptLanguageModal, setShowReceiptLanguageModal] = useState(false);
+  const isIOS = Platform.OS === 'ios';
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
+
+  const customerTypeLabelMap: Record<'vip' | 'good' | 'normal' | 'bad', string> = {
+    vip: 'VIP',
+    good: 'Good',
+    normal: 'Normal',
+    bad: 'Bad',
+  };
+  const receiptLanguageLabelMap: Record<'en' | 'ar', string> = {
+    en: 'English',
+    ar: 'Arabic',
+  };
 
   const validate = () => {
     if (!customerName.trim()) {
@@ -111,58 +133,169 @@ export default function CheckoutScreen() {
     <ScrollView contentContainerStyle={[styles.container, { paddingTop: insets.top + 12 }]}>
       <Text style={styles.title}>Checkout</Text>
 
-      <Text style={styles.label}>Customer Name *</Text>
+      <Text style={[styles.label, {color: isDark ? '#f9fafb' : '#111827'}]}>Customer Name *</Text>
       <TextInput
         style={styles.input}
+        placeholderTextColor={placeholderTextColor}
         placeholder="Enter customer name"
         value={customerName}
         onChangeText={setCustomerName}
       />
 
-      <Text style={styles.label}>Customer Phone *</Text>
+      <Text style={[styles.label, {color: isDark ? '#f9fafb' : '#111827'}]}>Customer Phone *</Text>
       <TextInput
         style={styles.input}
+        placeholderTextColor={placeholderTextColor}
         placeholder="Enter customer phone"
         keyboardType="phone-pad"
         value={customerPhone}
         onChangeText={setCustomerPhone}
       />
 
-      <Text style={styles.label}>Customer Type</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker
-          selectedValue={customerType}
-          onValueChange={(value) => setCustomerType(value)}
-        >
-          <Picker.Item label="VIP" value="vip" />
-          <Picker.Item label="Good" value="good" />
-          <Picker.Item label="Normal" value="normal" />
-          <Picker.Item label="Bad" value="bad" />
-        </Picker>
-      </View>
+      <Text style={[styles.label, {color: isDark ? '#f9fafb' : '#111827'}]}>Customer Type</Text>
+      {isIOS ? (
+        <>
+          <Pressable
+            style={styles.iosDropdownButton}
+            onPress={() => setShowCustomerTypeModal(true)}
+          >
+            <Text style={styles.iosDropdownText}>{customerTypeLabelMap[customerType]}</Text>
+            <Ionicons name="chevron-down" size={18} color="#6b7280" />
+          </Pressable>
+          <Modal
+            visible={showCustomerTypeModal}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setShowCustomerTypeModal(false)}
+          >
+            <Pressable
+              style={styles.modalOverlay}
+              onPress={() => setShowCustomerTypeModal(false)}
+            >
+              <View style={styles.dropdownModal}>
+                <Text style={styles.dropdownTitle}>Select Customer Type</Text>
+                {(['vip', 'good', 'normal', 'bad'] as const).map((type) => (
+                  <TouchableOpacity
+                    key={type}
+                    style={[
+                      styles.dropdownItem,
+                      customerType === type && styles.dropdownItemSelected,
+                    ]}
+                    onPress={() => {
+                      setCustomerType(type);
+                      setShowCustomerTypeModal(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.dropdownItemText,
+                        customerType === type && styles.dropdownItemTextSelected,
+                      ]}
+                    >
+                      {customerTypeLabelMap[type]}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </Pressable>
+          </Modal>
+        </>
+      ) : (
+        <View style={styles.pickerWrapper}>
+          <Picker
+            selectedValue={customerType}
+            onValueChange={(value) => setCustomerType(value)}
+            style={styles.picker}
+            itemStyle={styles.pickerItem}
+          >
+            <Picker.Item label="VIP" value="vip" />
+            <Picker.Item label="Good" value="good" />
+            <Picker.Item label="Normal" value="normal" />
+            <Picker.Item label="Bad" value="bad" />
+          </Picker>
+          <View pointerEvents="none" style={styles.pickerIcon}>
+            <Ionicons name="chevron-down" size={18} color="#6b7280" />
+          </View>
+        </View>
+      )}
 
-      <Text style={styles.label}>Discount (KD)</Text>
+      <Text style={[styles.label, {color: isDark ? '#f9fafb' : '#111827'}]}>Discount (KD)</Text>
       <TextInput
         style={styles.input}
+        placeholderTextColor={placeholderTextColor}
         placeholder="0.00"
         keyboardType="decimal-pad"
         value={discount}
         onChangeText={setDiscount}
       />
 
-      <Text style={styles.label}>Receipt Language</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker
-          selectedValue={receiptLanguage}
-          onValueChange={(value) => setReceiptLanguage(value)}
-        >
-          <Picker.Item label="English" value="en" />
-          <Picker.Item label="Arabic" value="ar" />
-        </Picker>
-      </View>
+      <Text style={[styles.label, {color: isDark ? '#f9fafb' : '#111827'}]}>Receipt Language</Text>
+      {isIOS ? (
+        <>
+          <Pressable
+            style={styles.iosDropdownButton}
+            onPress={() => setShowReceiptLanguageModal(true)}
+          >
+            <Text style={styles.iosDropdownText}>{receiptLanguageLabelMap[receiptLanguage]}</Text>
+            <Ionicons name="chevron-down" size={18} color="#6b7280" />
+          </Pressable>
+          <Modal
+            visible={showReceiptLanguageModal}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setShowReceiptLanguageModal(false)}
+          >
+            <Pressable
+              style={styles.modalOverlay}
+              onPress={() => setShowReceiptLanguageModal(false)}
+            >
+              <View style={styles.dropdownModal}>
+                <Text style={styles.dropdownTitle}>Select Receipt Language</Text>
+                {(['en', 'ar'] as const).map((lang) => (
+                  <TouchableOpacity
+                    key={lang}
+                    style={[
+                      styles.dropdownItem,
+                      receiptLanguage === lang && styles.dropdownItemSelected,
+                    ]}
+                    onPress={() => {
+                      setReceiptLanguage(lang);
+                      setShowReceiptLanguageModal(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.dropdownItemText,
+                        receiptLanguage === lang && styles.dropdownItemTextSelected,
+                      ]}
+                    >
+                      {receiptLanguageLabelMap[lang]}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </Pressable>
+          </Modal>
+        </>
+      ) : (
+        <View style={styles.pickerWrapper}>
+          <Picker
+            selectedValue={receiptLanguage}
+            onValueChange={(value) => setReceiptLanguage(value)}
+            style={styles.picker}
+            itemStyle={styles.pickerItem}
+          >
+            <Picker.Item label="English" value="en" />
+            <Picker.Item label="Arabic" value="ar" />
+          </Picker>
+          <View pointerEvents="none" style={styles.pickerIcon}>
+            <Ionicons name="chevron-down" size={18} color="#6b7280" />
+          </View>
+        </View>
+      )}
 
-      <View style={styles.summary}>
-        <Text style={styles.total}>
+      <View style={[styles.summary, {borderColor: isDark ? '#f9fafb' : '#111827'}]}>
+        <Text style={[styles.total, {color: isDark ? '#f9fafb' : '#111827'}]}>
           Total: {finalTotal.toFixed(2)} KWD
         </Text>
       </View>
@@ -208,11 +341,13 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '600',
     marginBottom: 16,
+    color: '#111827',
   },
   label: {
     fontSize: 14,
     marginTop: 12,
     marginBottom: 6,
+    color: '#111827',
   },
   input: {
     borderWidth: 1,
@@ -220,6 +355,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 12,
     fontSize: 16,
+    color: '#111827',
     backgroundColor: '#fff',
   },
   pickerWrapper: {
@@ -227,17 +363,95 @@ const styles = StyleSheet.create({
     borderColor: '#ddd',
     borderRadius: 8,
     backgroundColor: '#fff',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  picker: {
+    height: 50,
+    color: '#111827',
+    paddingRight: 36,
+  },
+  pickerItem: {
+    color: '#111827',
+    fontSize: 16,
+  },
+  pickerIcon: {
+    position: 'absolute',
+    right: 12,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    ...Platform.select({
+      android: {
+        display: 'none',
+      },
+    }),
+  },
+  iosDropdownButton: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    backgroundColor: '#fff',
+  },
+  iosDropdownText: {
+    fontSize: 16,
+    color: '#111827',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  dropdownModal: {
+    width: '100%',
+    maxHeight: '70%',
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  dropdownTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#111827',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+  },
+  dropdownItem: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f3f4f6',
+  },
+  dropdownItemSelected: {
+    backgroundColor: '#eff6ff',
+  },
+  dropdownItemText: {
+    fontSize: 16,
+    color: '#111827',
+  },
+  dropdownItemTextSelected: {
+    color: '#2563eb',
+    fontWeight: '600',
   },
   summary: {
     marginVertical: 20,
     paddingVertical: 12,
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: '#eee',
+    borderColor: '#d1d5db',
   },
   total: {
     fontSize: 18,
     fontWeight: '600',
+    color: '#111827',
   },
   button: {
     padding: 16,

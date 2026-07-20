@@ -1,8 +1,9 @@
-import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert, Platform, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert, useColorScheme } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/src/services/api';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function ReceiptScreen() {
   const { order_id, discount } = useLocalSearchParams<{ order_id: string; discount?: string }>();
@@ -11,6 +12,8 @@ export default function ReceiptScreen() {
 
   const [order, setOrder] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark';
 
   useEffect(() => {
     loadOrder();
@@ -65,11 +68,13 @@ export default function ReceiptScreen() {
   if (!order) return null;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={{...styles.title, paddingTop:
-                Platform.OS === 'android'
-                  ? StatusBar.currentHeight
-                  : insets.top,}}>🧾 Receipt</Text>
+    <ScrollView contentContainerStyle={[styles.container, { paddingTop: insets.top + 8 }]}>
+      <Pressable style={styles.topBack} onPress={() => router.back()}>
+        <Ionicons name="chevron-back" size={18} color={isDark ? '#f9fafb' : '#111827'} />
+        <Text style={[styles.topBackText, {color: isDark ? '#f9fafb' : '#111827'}]}>Back</Text>
+      </Pressable>
+
+      <Text style={[styles.title, {color: isDark ? '#f9fafb' : '#111827'}]}>🧾 Receipt</Text>
 
       <View style={styles.card}>
         <Text style={styles.meta}>Order #{order.id}</Text>
@@ -152,6 +157,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
     marginBottom: 16,
+  },
+  topBack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+    marginBottom: 14,
+  },
+  topBackText: {
+    marginLeft: 2,
+    fontSize: 16,
+    color: '#111',
+    fontWeight: '600',
   },
   card: {
     backgroundColor: '#fff',

@@ -11,42 +11,25 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  Modal,
+  TouchableOpacity,
 } from "react-native";
-import { useCallback, useEffect, useState } from "react";
-import { useLocalSearchParams, useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "expo-router";
 import { api } from "@/src/services/api";
 import * as ImagePicker from "expo-image-picker";
 import { Picker } from "@react-native-picker/picker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useScanStore } from "@/src/stores/scan.store";
+import { useAuthStore } from "@/src/store/auth.store";
 
-interface Store {
-  id: number;
-  name: string;
-}
-
-interface Category {
-  id: number;
-  name: string;
-  parent_id?: number;
-}
-
-interface Brand {
-  id: number;
-  name: string;
-}
-
-interface Specification {
-  key: string;
-  value: string;
-}
-
-interface GalleryImage {
-  uri: string;
-  name: string;
-  type: string;
-}
+interface Store { id: number; name: string; }
+interface Category { id: number; name: string; parent_id?: number; }
+interface Brand { id: number; name: string; }
+interface Specification { key: string; value: string; }
+interface GalleryImage { uri: string; name: string; type: string; size?: number; }
+interface InventoryUnit { id?: string; imei1: string; imei2: string; serialNumber: string; barcode: string; }
 
 interface ProductFormProps {
   mode: "create" | "edit";
@@ -54,19 +37,42 @@ interface ProductFormProps {
   loading?: boolean;
   onSubmit: (formData: FormData) => Promise<void>;
   paddingTop?: number;
-  style?: any;
 }
 
+type FormCache = {
+  cacheKey: string;
+  stores: Store[];
+  categories: Category[];
+  brands: Brand[];
+} | null;
+let formDataCache: FormCache = null;
+const MAX_IMAGE_SIZE_BYTES = 4096 * 1024;
+const emptyUnit = (): InventoryUnit => ({
+  imei1: "",
+  imei2: "",
+  serialNumber: "",
+  barcode: "",
+});
+
+type CreateProductDraft = {
+  storeId: string; parentCategoryId: string; categoryId: string; brandId: string;
+  name: string; description: string; price: string; costPrice: string; stock: string;
+  sku: string; barcode: string; mainImage: GalleryImage | null; galleryImages: GalleryImage[];
+  specifications: Specification[]; inventoryUnits: InventoryUnit[];
+  isUsed: boolean; conditionGrade: string; batteryHealth: string;
+  imei: string; warrantyDays: string; boxAvailable: boolean; cableAvailable: boolean;
+  chargerAvailable: boolean; headphonesAvailable: boolean;
+};
+
+let createProductDraft: CreateProductDraft | null = null;
+export function clearCreateProductDraft() { createProductDraft = null; }
+
 export default function ProductForm({
-  mode,
-  initialData,
-  loading = false,
-  onSubmit,
-  paddingTop = 0,
+  mode, initialData, loading = false, onSubmit, paddingTop = 0,
 }: ProductFormProps) {
   const router = useRouter();
-  
-  // ---------------- FORM STATE ----------------
+  const authUser = useAuthStore((s) => s.user);
+
   const [storeId, setStoreId] = useState("");
   const [parentCategoryId, setParentCategoryId] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -78,58 +84,158 @@ export default function ProductForm({
   const [stock, setStock] = useState("");
   const [sku, setSku] = useState("");
   const [barcode, setBarcode] = useState("");
+  const barcodeInputRef = useRef<TextInput>(null);
 
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{barcode?: string}>();
   const scannedBarcode = useScanStore((s) => s.barcode);
   const clearScannedBarcode = useScanStore((s) => s.clear);
 
   const [mainImage, setMainImage] = useState<GalleryImage | null>(null);
   const [galleryImages, setGalleryImages] = useState<GalleryImage[]>([]);
   const [specifications, setSpecifications] = useState<Specification[]>([]);
-
-  // Used device
+  const [inventoryUnits, setInventoryUnits] = useState<InventoryUnit[]>([]);
   const [isUsed, setIsUsed] = useState(false);
   const [conditionGrade, setConditionGrade] = useState("");
   const [batteryHealth, setBatteryHealth] = useState("");
   const [imei, setImei] = useState("");
   const [warrantyDays, setWarrantyDays] = useState("");
   const [boxAvailable, setBoxAvailable] = useState(false);
+  const [cableAvailable, setCableAvailable] = useState(false);
   const [chargerAvailable, setChargerAvailable] = useState(false);
   const [headphonesAvailable, setHeadphonesAvailable] = useState(false);
 
-  // Dropdowns
   const [stores, setStores] = useState<Store[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [subcategories, setSubcategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
 
-  // ---------------- INIT ----------------
-  useEffect(() => {
-    fetchData();
+  const [showStoreModal, setShowStoreModal] = useState(false);
+  const [showConditionModal, setShowConditionModal] = useState(false);
+  const [showMainCategoryModal, setShowMainCategoryModal] = useState(false);
+  const [showSubcategoryModal, setShowSubcategoryModal] = useState(false);
+  const [showBrandModal, setShowBrandModal] = useState(false);
+
+  const isIOS = Platform.OS === "ios";
+  const placeholderTextColor = "#6b7280";
+  const draftHydrated = useRef(false);
+  const appliedProductId = useRef<number | string | null>(null);
+
+  const focusBarcodeInput = useCallback(() => {
+    setTimeout(() => { barcodeInputRef.current?.focus(); }, 250);
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (params.barcode) {
-        setBarcode(String(params.barcode));
-      }
-    }, [params.barcode]),
-  );
+  const normalizeSpecifications = (raw: unknown): Specification[] => {
+    if (!raw) return [];
+    if (Array.isArray(raw)) {
+      return raw.map((item: any) => ({ key: String(item?.key ?? ""), value: String(item?.value ?? "") }))
+        .filter((item) => item.key || item.value);
+    }
+    if (typeof raw === "object") {
+      return Object.entries(raw as Record<string, unknown>)
+        .map(([key, value]) => ({ key: String(key), value: value == null ? "" : String(value) }))
+        .filter((item) => item.key || item.value);
+    }
+    return [];
+  };
+
+  const normalizeInventoryUnits = (raw: unknown): InventoryUnit[] => {
+    if (!Array.isArray(raw)) return [];
+
+    return raw
+      .map((item: any) => ({
+        id: item?.id == null ? undefined : String(item.id),
+        imei1: String(item?.imei_1 ?? item?.imei1 ?? ""),
+        imei2: String(item?.imei_2 ?? item?.imei2 ?? ""),
+        serialNumber: String(item?.serial_number ?? item?.serialNumber ?? ""),
+        barcode: String(item?.barcode ?? ""),
+      }))
+      .filter((item) => item.id || item.imei1 || item.imei2 || item.serialNumber || item.barcode);
+  };
+
+  const isPhoneLikeCategory = (categoryIdValue: string) => {
+    if (!categoryIdValue) return false;
+    const category = categories.find((item) => String(item.id) === categoryIdValue);
+    const needle = String(category?.name ?? "").toLowerCase();
+
+    return needle.includes("phone")
+      || needle.includes("mobile")
+      || needle.includes("smartphone")
+      || needle.includes("iphone");
+  };
+
+  const usesUnitTracking = isPhoneLikeCategory(parentCategoryId) || inventoryUnits.length > 0;
+  const formCacheKey = `${String(authUser?.id ?? "guest")}:${String(authUser?.role ?? "unknown")}:${String(authUser?.store_id ?? "none")}`;
+
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   useEffect(() => {
     if (!scannedBarcode) return;
     setBarcode(String(scannedBarcode));
     clearScannedBarcode();
-  }, [scannedBarcode, clearScannedBarcode]);
+    focusBarcodeInput();
+  }, [scannedBarcode, clearScannedBarcode, focusBarcodeInput]);
 
   useEffect(() => {
-    if (!initialData) return;
+    if (usesUnitTracking) {
+      setStock(String(inventoryUnits.length));
+    }
+  }, [usesUnitTracking, inventoryUnits.length]);
 
-    const baseUrl = api.defaults.baseURL?.replace('/api', '') || '';
-    const toAbsoluteUrl = (path: string) =>
-      path.startsWith("http") ? path : `${baseUrl}/storage/${path}`;
+  useEffect(() => {
+    if (mode !== "create") { draftHydrated.current = true; return; }
+    if (createProductDraft) {
+      setStoreId(createProductDraft.storeId);
+      setParentCategoryId(createProductDraft.parentCategoryId);
+      setCategoryId(createProductDraft.categoryId);
+      setBrandId(createProductDraft.brandId);
+      setName(createProductDraft.name);
+      setDescription(createProductDraft.description);
+      setPrice(createProductDraft.price);
+      setCostPrice(createProductDraft.costPrice);
+      setStock(createProductDraft.stock);
+      setSku(createProductDraft.sku);
+      setBarcode(createProductDraft.barcode);
+      setMainImage(createProductDraft.mainImage);
+      setGalleryImages(createProductDraft.galleryImages);
+      setSpecifications(createProductDraft.specifications);
+      setInventoryUnits(createProductDraft.inventoryUnits);
+      setIsUsed(createProductDraft.isUsed);
+      setConditionGrade(createProductDraft.conditionGrade);
+      setBatteryHealth(createProductDraft.batteryHealth);
+      setImei(createProductDraft.imei);
+      setWarrantyDays(createProductDraft.warrantyDays);
+      setBoxAvailable(createProductDraft.boxAvailable);
+      setCableAvailable(createProductDraft.cableAvailable);
+      setChargerAvailable(createProductDraft.chargerAvailable);
+      setHeadphonesAvailable(createProductDraft.headphonesAvailable);
+    }
+    draftHydrated.current = true;
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== "create" || !draftHydrated.current) return;
+    createProductDraft = {
+      storeId, parentCategoryId, categoryId, brandId, name, description,
+      price, costPrice, stock, sku, barcode, mainImage, galleryImages,
+      specifications, inventoryUnits, isUsed, conditionGrade, batteryHealth, imei,
+      warrantyDays, boxAvailable, cableAvailable, chargerAvailable, headphonesAvailable,
+    };
+  }, [
+    mode, storeId, parentCategoryId, categoryId, brandId, name, description,
+    price, costPrice, stock, sku, barcode, mainImage, galleryImages,
+    specifications, inventoryUnits, isUsed, conditionGrade, batteryHealth, imei,
+    warrantyDays, boxAvailable, cableAvailable, chargerAvailable, headphonesAvailable,
+  ]);
+
+  useEffect(() => {
+    if (!initialData || dataLoading) return;
+    const productId = initialData.id ?? initialData.name ?? null;
+    if (productId !== null && appliedProductId.current === productId) return;
+    appliedProductId.current = productId;
+
+    const baseUrl = api.defaults.baseURL?.replace("/api", "") || "";
+    const toAbsoluteUrl = (path: string) => path.startsWith("http") ? path : `${baseUrl}/storage/${path}`;
 
     setStoreId(String(initialData.store_id ?? ""));
     setParentCategoryId(String(initialData.parent_category_id ?? ""));
@@ -142,203 +248,266 @@ export default function ProductForm({
     setStock(String(initialData.stock ?? ""));
     setSku(initialData.sku ?? "");
     setBarcode(initialData.barcode ?? "");
+    setInventoryUnits(normalizeInventoryUnits(initialData.units));
 
-    if(initialData.image){
-      setMainImage({
-        uri: toAbsoluteUrl(initialData.image),
-        name: "image",
-        type: "image/jpeg",
-      });
-    }
+    if (initialData.image) setMainImage({ uri: toAbsoluteUrl(initialData.image), name: "image", type: "image/jpeg" });
     if (initialData.gallery && Array.isArray(initialData.gallery)) {
-    setGalleryImages(
-      initialData.gallery.map((url: string, i: number) => ({
-        uri: toAbsoluteUrl(url),
-        name: `existing-gallery-${i}.jpg`,
-        type: "image/jpeg",
-      })),
-    );
-  }
+      setGalleryImages(initialData.gallery.map((url: string, i: number) => ({
+        uri: toAbsoluteUrl(url), name: `existing-gallery-${i}.jpg`, type: "image/jpeg",
+      })));
+    }
 
-    const usedFlag = initialData.is_used == 1 || initialData.is_used === true;
+    const usedFlag = Number(initialData.is_used) === 1 || initialData.is_used === true;
     setIsUsed(usedFlag);
 
-    const usedDetails =
-      initialData.used_device_details ??
-      initialData.usedDeviceDetails ??
-      initialData.used_device_detail ??
-      initialData.usedDeviceDetail;
+    const ud = initialData.used_device_details ?? initialData.usedDeviceDetails ??
+      initialData.used_device_detail ?? initialData.usedDeviceDetail;
 
-    setConditionGrade(
-      usedDetails?.device_condition ?? initialData.condition_grade ?? "",
-    );
-    setBatteryHealth(
-      String(usedDetails?.battery_health ?? initialData.battery_health ?? ""),
-    );
-    setImei(usedDetails?.imei ?? initialData.imei ?? "");
-    setWarrantyDays(
-      String(usedDetails?.warranty_days ?? initialData.warranty_days ?? ""),
-    );
+    setConditionGrade(ud?.device_condition ?? initialData.condition_grade ?? "");
+    setBatteryHealth(String(ud?.battery_health ?? initialData.battery_health ?? ""));
+    setImei(ud?.imei ?? initialData.imei ?? "");
+    setWarrantyDays(String(ud?.warranty_days ?? initialData.warranty_days ?? ""));
+    setBoxAvailable(ud?.box_available ?? (Number(initialData.box_available) === 1 || initialData.box_available === true));
+    setCableAvailable(ud?.cable_available ?? (Number(initialData.cable_available) === 1 || initialData.cable_available === true));
+    setChargerAvailable(ud?.charger_available ?? (Number(initialData.charger_available) === 1 || initialData.charger_available === true));
+    setHeadphonesAvailable(ud?.headphones_available ?? (Number(initialData.headphones_available) === 1 || initialData.headphones_available === true));
 
-    setBoxAvailable(
-      usedDetails?.box_available ??
-        (initialData.box_available == 1 || initialData.box_available === true),
-    );
-    setChargerAvailable(
-      usedDetails?.charger_available ??
-        (initialData.charger_available == 1 ||
-          initialData.charger_available === true),
-    );
-    setHeadphonesAvailable(
-      usedDetails?.headphones_available ??
-        (initialData.headphones_available == 1 ||
-          initialData.headphones_available === true),
-    );
-
-    if (initialData.specifications) {
-      setSpecifications(initialData.specifications);
-    }
-  }, [initialData]);
+    const hydratedSpecs = normalizeSpecifications(initialData.specifications ?? initialData.specs);
+    if (hydratedSpecs.length > 0) setSpecifications(hydratedSpecs);
+  }, [initialData, dataLoading]);
 
   useEffect(() => {
     if (parentCategoryId) {
-      setSubcategories(
-        categories.filter((c) => c.parent_id === Number(parentCategoryId)),
-      );
+      setSubcategories(categories.filter((c) => c.parent_id === Number(parentCategoryId)));
     } else {
       setSubcategories([]);
     }
   }, [parentCategoryId, categories]);
 
-  // ---------------- DATA ----------------
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
+    if (formDataCache && formDataCache.cacheKey === formCacheKey) {
+      setStores(formDataCache.stores);
+      setCategories(formDataCache.categories);
+      setBrands(formDataCache.brands);
+      setDataLoading(false);
+      return;
+    }
+
+    formDataCache = null;
     try {
       const [storesRes, categoriesRes, brandsRes] = await Promise.all([
-        api.get("/stores"),
-        api.get("/categories"),
-        api.get("/brands"),
+        api.get("/stores"), api.get("/categories"), api.get("/brands"),
       ]);
-
-      setStores(storesRes.data.data || storesRes.data);
-      setCategories(categoriesRes.data.data || categoriesRes.data);
-      setBrands(brandsRes.data.data || brandsRes.data);
+      const loadedStores = storesRes.data.data || storesRes.data;
+      const loadedCategories = categoriesRes.data.data || categoriesRes.data;
+      const loadedBrands = brandsRes.data.data || brandsRes.data;
+      formDataCache = { cacheKey: formCacheKey, stores: loadedStores, categories: loadedCategories, brands: loadedBrands };
+      setStores(loadedStores);
+      setCategories(loadedCategories);
+      setBrands(loadedBrands);
     } catch {
       Alert.alert("Error", "Failed to load form data");
     } finally {
       setDataLoading(false);
     }
+  }, [formCacheKey]);
+
+  const setMainImageFromAsset = (asset: ImagePicker.ImagePickerAsset) => {
+    setMainImage({ uri: asset.uri, name: asset.fileName ?? `main-${Date.now()}.jpg`, type: "image/jpeg", size: asset.fileSize });
   };
 
-  // ---------------- IMAGE PICKERS ----------------
-  const pickMainImage = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.8,
-    });
+  const pickMainImageFromLibrary = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.6 });
+    if (!res.canceled) setMainImageFromAsset(res.assets[0]);
+  };
 
-    if (!res.canceled) {
-      const a = res.assets[0];
-      setMainImage({
-        uri: a.uri,
-        name: a.fileName ?? `main-${Date.now()}.jpg`,
-        type: "image/jpeg",
-      });
-    }
+  const pickMainImageFromCamera = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) { Alert.alert("Permission required", "Camera permission is required to take a photo."); return; }
+    const res = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.6, cameraType: ImagePicker.CameraType.back });
+    if (!res.canceled) setMainImageFromAsset(res.assets[0]);
+  };
+
+  const pickMainImage = () => {
+    Alert.alert("Main Image", "Choose image source", [
+      { text: "Take Photo", onPress: pickMainImageFromCamera },
+      { text: "Choose from Gallery", onPress: pickMainImageFromLibrary },
+      { text: "Cancel", style: "cancel" },
+    ]);
   };
 
   const pickGalleryImages = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsMultipleSelection: true,
-      quality: 0.8,
-    });
-
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, quality: 0.6 });
     if (!res.canceled) {
       setGalleryImages((prev) => [
         ...prev,
-        ...res.assets.map((a, i) => ({
-          uri: a.uri,
-          name: a.fileName ?? `gallery-${Date.now()}-${i}.jpg`,
-          type: "image/jpeg",
-        })),
+        ...res.assets.map((a, i) => ({ uri: a.uri, name: a.fileName ?? `gallery-${Date.now()}-${i}.jpg`, type: "image/jpeg", size: a.fileSize })),
       ]);
     }
   };
 
-  const removeGalleryImage = (index: number) => {
-    setGalleryImages((prev) => prev.filter((_, i) => i !== index));
+  const removeGalleryImage = (index: number) => setGalleryImages((prev) => prev.filter((_, i) => i !== index));
+  const addSpecification = () => setSpecifications((prev) => [...prev, { key: "", value: "" }]);
+  const updateSpecification = (index: number, field: "key" | "value", value: string) => {
+    setSpecifications((prev) => { const updated = [...prev]; updated[index][field] = value; return updated; });
   };
+  const removeSpecification = (index: number) => setSpecifications((prev) => prev.filter((_, i) => i !== index));
 
-  // ---------------- SPECIFICATIONS ----------------
-  const addSpecification = () => {
-    setSpecifications((prev) => [...prev, { key: "", value: "" }]);
-  };
-
-  const updateSpecification = (
-    index: number,
-    field: "key" | "value",
-    value: string,
-  ) => {
-    setSpecifications((prev) => {
+  const addInventoryUnit = () => setInventoryUnits((prev) => [...prev, emptyUnit()]);
+  const updateInventoryUnit = (index: number, field: keyof InventoryUnit, value: string) => {
+    setInventoryUnits((prev) => {
       const updated = [...prev];
-      updated[index][field] = value;
+      updated[index] = { ...updated[index], [field]: value };
       return updated;
     });
   };
+  const removeInventoryUnit = (index: number) => setInventoryUnits((prev) => prev.filter((_, i) => i !== index));
 
-  const removeSpecification = (index: number) => {
-    setSpecifications((prev) => prev.filter((_, i) => i !== index));
-  };
+  const normalizedUnits = inventoryUnits
+    .map((unit) => ({
+      id: unit.id,
+      imei1: unit.imei1.trim(),
+      imei2: unit.imei2.trim(),
+      serialNumber: unit.serialNumber.trim(),
+      barcode: unit.barcode.trim(),
+    }))
+    .filter((unit) => unit.id || unit.imei1 || unit.imei2 || unit.serialNumber || unit.barcode);
 
-  // ---------------- SUBMIT ----------------
   const submit = async () => {
-    if (!storeId || !name || !price || !stock) {
+    if (!storeId || !name || !price || (!usesUnitTracking && !stock)) {
       Alert.alert("Error", "Please fill required fields");
       return;
     }
+    if (usesUnitTracking && normalizedUnits.length === 0) {
+      Alert.alert("Missing units", "Add at least one inventory unit with IMEI or serial details.");
+      return;
+    }
+    if (isPhoneLikeCategory(parentCategoryId) && normalizedUnits.some((unit) => !unit.imei1)) {
+      Alert.alert("Missing IMEI", "IMEI 1 is required for each phone unit.");
+      return;
+    }
+    if (isUsed && !conditionGrade) { Alert.alert("Missing info", "Please select a condition grade for used device."); return; }
+    if (mainImage?.size && mainImage.size > MAX_IMAGE_SIZE_BYTES) { Alert.alert("Image too large", "Main image must be 4MB or less."); return; }
+    const largeGalleryImage = galleryImages.find((img) => img.size && img.size > MAX_IMAGE_SIZE_BYTES);
+    if (largeGalleryImage) { Alert.alert("Image too large", "Each gallery image must be 4MB or less."); return; }
 
     const fd = new FormData();
-
     fd.append("store_id", storeId);
     fd.append("name", name);
     fd.append("description", description);
     fd.append("price", price);
     if (costPrice) fd.append("cost_price", costPrice);
-    fd.append("stock", stock);
+    fd.append("stock", usesUnitTracking ? String(normalizedUnits.length) : stock);
     fd.append("is_used", isUsed ? "1" : "0");
-
     if (sku) fd.append("sku", sku);
     if (barcode) fd.append("barcode", barcode);
     if (parentCategoryId) fd.append("parent_category_id", parentCategoryId);
     if (categoryId) fd.append("category_id", categoryId);
     if (brandId) fd.append("brand_id", brandId);
 
-    if (mainImage) {
-      fd.append("image", mainImage as any);
-    }
-
-    galleryImages.forEach((img) => {
-      fd.append("gallery[]", img as any);
+    normalizedUnits.forEach((unit, index) => {
+      if (unit.id) fd.append(`inventory_units[${index}][id]`, unit.id);
+      if (unit.imei1) fd.append(`inventory_units[${index}][imei_1]`, unit.imei1);
+      if (unit.imei2) fd.append(`inventory_units[${index}][imei_2]`, unit.imei2);
+      if (unit.serialNumber) fd.append(`inventory_units[${index}][serial_number]`, unit.serialNumber);
+      if (unit.barcode) fd.append(`inventory_units[${index}][barcode]`, unit.barcode);
     });
 
-    specifications.forEach((s, i) => {
-      if (s.key && s.value) {
-        fd.append(`specifications[${i}][key]`, s.key);
-        fd.append(`specifications[${i}][value]`, s.value);
-      }
+    if (isUsed) {
+      fd.append("used_device_details[device_condition]", conditionGrade);
+      if (batteryHealth) fd.append("used_device_details[battery_health]", batteryHealth);
+      if (imei) fd.append("used_device_details[imei]", imei);
+      if (warrantyDays) fd.append("used_device_details[warranty_days]", warrantyDays);
+      fd.append("used_device_details[box_available]", boxAvailable ? "1" : "0");
+      fd.append("used_device_details[cable_available]", cableAvailable ? "1" : "0");
+      fd.append("used_device_details[charger_available]", chargerAvailable ? "1" : "0");
+      fd.append("used_device_details[headphones_available]", headphonesAvailable ? "1" : "0");
+    }
+
+    if (mainImage) fd.append("image", mainImage as any);
+    galleryImages.forEach((img) => fd.append("gallery[]", img as any));
+    specifications.forEach((s) => {
+      if (s.key && s.value) { fd.append("specs_keys[]", s.key); fd.append("specs_values[]", s.value); }
     });
 
     await onSubmit(fd);
   };
 
-  // ---------------- RENDER ----------------
-  if (dataLoading) {
+  const renderDropdown = ({
+    label, value, placeholder, options, onSelect, showModal, setShowModal, disabled = false,
+  }: {
+    label: string; value: string; placeholder: string;
+    options: { label: string; value: string }[];
+    onSelect: (val: string) => void;
+    showModal: boolean; setShowModal: (v: boolean) => void; disabled?: boolean;
+  }) => {
+    const selectedLabel = options.find((o) => o.value === value)?.label || "";
+
+    if (isIOS) {
+      return (
+        <>
+          <Pressable
+            style={[styles.iosDropdownButton, disabled && styles.iosDropdownDisabled]}
+            onPress={() => !disabled && setShowModal(true)}
+            disabled={disabled}
+          >
+            <Text style={[styles.iosDropdownText, !value && styles.placeholderText]}>
+              {selectedLabel || placeholder}
+            </Text>
+            <Ionicons name="chevron-down" size={18} color="#6b7280" />
+          </Pressable>
+          <Modal visible={showModal} transparent animationType="fade" onRequestClose={() => setShowModal(false)}>
+            <Pressable style={styles.modalOverlay} onPress={() => setShowModal(false)}>
+              <View style={styles.dropdownModal}>
+                <Text style={styles.dropdownTitle}>{label}</Text>
+                <ScrollView>
+                  {options.map((opt) => (
+                    <TouchableOpacity
+                      key={opt.value}
+                      style={[styles.dropdownItem, value === opt.value && styles.dropdownItemSelected]}
+                      onPress={() => { onSelect(opt.value); setShowModal(false); }}
+                    >
+                      <Text style={[styles.dropdownItemText, value === opt.value && styles.dropdownItemTextSelected]}>
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            </Pressable>
+          </Modal>
+        </>
+      );
+    }
+
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" />
+      <View style={[styles.pickerWrapper, disabled && { opacity: 0.6 }]}> 
+        <Picker
+          selectedValue={value}
+          onValueChange={onSelect}
+          style={styles.picker}
+          enabled={!disabled}
+        >
+          <Picker.Item label={placeholder} value="" color="#9ca3af" />
+          {options.map((opt) => (
+            <Picker.Item key={opt.value} label={opt.label} value={opt.value} color="#111827" />
+          ))}
+        </Picker>
       </View>
     );
+  };
+
+  if (dataLoading) {
+    return <View style={styles.centered}><ActivityIndicator size="large" /></View>;
   }
+
+  const parentCategories = categories.filter((cat) => !cat.parent_id);
+  const conditionOptions = [
+    { label: "A+ (Like New)", value: "A+" },
+    { label: "A (Excellent)", value: "A" },
+    { label: "B (Good)", value: "B" },
+    { label: "C (Fair)", value: "C" },
+  ];
 
   return (
     <KeyboardAvoidingView
@@ -347,425 +516,372 @@ export default function ProductForm({
       keyboardVerticalOffset={insets.top + 20}
     >
       <ScrollView
-        style={[styles.scrollContent, { paddingTop: insets.top + 4 }]}
+        style={[styles.scrollContent, { paddingTop: paddingTop + 4 }]}
         contentContainerStyle={{ paddingBottom: 140 }}
         keyboardShouldPersistTaps="handled"
       >
-      <Text style={styles.title}>
-        {mode === "create" ? "Add Product" : "Edit Product"}
-      </Text>
-
-      {/* STORE */}
-      <View style={styles.field}>
-        <Text style={styles.label}>Store *</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker
-            selectedValue={storeId}
-            onValueChange={setStoreId}
-            style={styles.picker}
-          >
-            <Picker.Item label="Select Store" value="" />
-            {stores.map((store) => (
-              <Picker.Item
-                key={store.id}
-                label={store.name}
-                value={String(store.id)}
-              />
-            ))}
-          </Picker>
-        </View>
-      </View>
-
-      {/* USED DEVICE TOGGLE */}
-      <View style={styles.switchRow}>
-        <Text style={styles.label}>Used Device</Text>
-        <Switch value={isUsed} onValueChange={setIsUsed} />
-      </View>
-
-      {isUsed && (
-        <View style={styles.usedCard}>
-          <Text style={styles.usedTitle}>Used Device Details</Text>
-
-          {/* Condition */}
-          <View style={styles.field}>
-            <Text style={styles.label}>Condition</Text>
-            <View style={styles.pickerWrapper}>
-              <Picker
-                selectedValue={conditionGrade}
-                onValueChange={setConditionGrade}
-              >
-                <Picker.Item label="Select condition" value="" />
-                <Picker.Item label="New" value="new" />
-                <Picker.Item label="Used" value="used" />
-                <Picker.Item label="Refurbished" value="refurbished" />
-              </Picker>
-            </View>
-          </View>
-
-          {/* Battery Health */}
-          <TextInput
-            style={styles.input}
-            placeholder="Battery Health (%)"
-            keyboardType="number-pad"
-            value={batteryHealth}
-            onChangeText={setBatteryHealth}
-          />
-
-          {/* IMEI */}
-          <TextInput
-            style={styles.input}
-            placeholder="IMEI"
-            value={imei}
-            onChangeText={setImei}
-          />
-
-          {/* Warranty */}
-          <TextInput
-            style={styles.input}
-            placeholder="Warranty (days)"
-            keyboardType="number-pad"
-            value={warrantyDays}
-            onChangeText={setWarrantyDays}
-          />
-
-          {/* Accessories */}
-          <Text style={styles.subTitle}>Included Accessories</Text>
-
-          <View style={styles.accessoryRow}>
-            <Text style={styles.accessoryLabel}>Box</Text>
-            <Switch value={boxAvailable} onValueChange={setBoxAvailable} />
-          </View>
-
-          <View style={styles.accessoryRow}>
-            <Text style={styles.accessoryLabel}>Charger</Text>
-            <Switch
-              value={chargerAvailable}
-              onValueChange={setChargerAvailable}
-            />
-          </View>
-
-          <View style={styles.accessoryRow}>
-            <Text style={styles.accessoryLabel}>Headphones</Text>
-            <Switch
-              value={headphonesAvailable}
-              onValueChange={setHeadphonesAvailable}
-            />
-          </View>
-        </View>
-      )}
-
-      {/* MAIN CATEGORY */}
-      <View style={styles.field}>
-        <Text style={styles.label}>Main Category *</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker
-            selectedValue={parentCategoryId}
-            onValueChange={setParentCategoryId}
-            style={styles.picker}
-          >
-            <Picker.Item label="Select Main Category" value="" />
-            {categories
-              .filter((cat) => !cat.parent_id)
-              .map((cat) => (
-                <Picker.Item
-                  key={cat.id}
-                  label={cat.name}
-                  value={String(cat.id)}
-                />
-              ))}
-          </Picker>
-        </View>
-      </View>
-
-      {/* SUBCATEGORY */}
-      <View style={styles.field}>
-        <Text style={styles.label}>Subcategory</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker
-            selectedValue={categoryId}
-            onValueChange={setCategoryId}
-            style={styles.picker}
-            enabled={subcategories.length > 0}
-          >
-            <Picker.Item label="Select Subcategory" value="" />
-            {subcategories.map((sub) => (
-              <Picker.Item
-                key={sub.id}
-                label={sub.name}
-                value={String(sub.id)}
-              />
-            ))}
-          </Picker>
-        </View>
-      </View>
-
-      {/* BRAND */}
-      <View style={styles.field}>
-        <Text style={styles.label}>Brand</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker
-            selectedValue={brandId}
-            onValueChange={setBrandId}
-            style={styles.picker}
-          >
-            <Picker.Item label="Select Brand" value="" />
-            {brands.map((brand) => (
-              <Picker.Item
-                key={brand.id}
-                label={brand.name}
-                value={String(brand.id)}
-              />
-            ))}
-          </Picker>
-        </View>
-      </View>
-
-      {/* PRODUCT NAME */}
-      <TextInput
-        style={styles.input}
-        placeholder="Product Name *"
-        value={name}
-        onChangeText={setName}
-      />
-
-      {/* DESCRIPTION */}
-      <TextInput
-        style={[styles.input, styles.textArea]}
-        placeholder="Description"
-        value={description}
-        onChangeText={setDescription}
-        multiline
-        numberOfLines={6}
-        textAlignVertical="top"
-      />
-
-      {/* PRICE & STOCK */}
-      <View style={styles.row}>
-        <View style={styles.halfField}>
-          <Text style={styles.label}>Price (KD) *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="0.00"
-            keyboardType="decimal-pad"
-            value={price}
-            onChangeText={setPrice}
-          />
-        </View>
-
-        <View style={styles.halfField}>
-          <Text style={styles.label}>Cost Price (KD)</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="0.00"
-            keyboardType="decimal-pad"
-            value={costPrice}
-            onChangeText={setCostPrice}
-          />
-        </View>
-      </View>
-
-      <View style={styles.row}>
-        <View style={styles.halfField}>
-          <Text style={styles.label}>Stock *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="0"
-            keyboardType="number-pad"
-            value={stock}
-            onChangeText={setStock}
-          />
-        </View>
-      </View>
-
-      {/* SKU */}
-      <View style={styles.field}>
-        <Text style={styles.label}>SKU</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g., LSQ-WATCH-001"
-          value={sku}
-          onChangeText={setSku}
-          autoCapitalize="characters"
-        />
-      </View>
-
-      {/* BARCODE */}
-      <View style={styles.field}>
-        <Text style={styles.label}>Barcode</Text>
-        <View style={styles.barcodeRow}>
-          <TextInput
-            style={styles.barcodeInput}
-            placeholder="Enter or scan"
-            value={barcode}
-            onChangeText={setBarcode}
-            autoCapitalize="characters"
-          />
-          <Pressable
-            style={styles.scanBtn}
-            onPress={() =>
-              router.push({
-                pathname: "/modal",
-                params: { returnTo: "back" },
-              })
-            }
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Ionicons name="barcode-outline" size={18} color="#fff" />
-              <Text style={styles.scanText}>Scan</Text>
-            </View>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* MAIN IMAGE */}
-      <View style={styles.field}>
-        <Text style={styles.label}>Main Image</Text>
-        {mainImage && (
-          <Image
-            source={{ uri: mainImage.uri }}
-            style={styles.mainImagePreview}
-          />
-        )}
-        <Pressable style={styles.imageBtn} onPress={pickMainImage}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Ionicons name="image-outline" size={18} color="#374151" />
-            <Text style={styles.imageBtnText}>
-              {mainImage ? "Change Image" : "Pick Image"}
-            </Text>
-          </View>
-        </Pressable>
-      </View>
-
-      {/* GALLERY */}
-      <View style={styles.field}>
-        <Text style={styles.label}>Gallery Images</Text>
-        <Pressable style={styles.imageBtn} onPress={pickGalleryImages}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Ionicons name="image-outline" size={18} color="#374151" />
-            <Text style={styles.imageBtnText}>Add Gallery Images</Text>
-          </View>
+        <Pressable style={styles.backBtn} onPress={() => router.back()}>
+          <Ionicons name="chevron-back" size={18} color="#111" />
+          <Text style={styles.backText}>Back</Text>
         </Pressable>
 
-        {galleryImages.length > 0 && (
-          <View style={styles.galleryGrid}>
-            {galleryImages.map((img, index) => (
-              <View key={index} style={styles.galleryItem}>
-                <Image source={{ uri: img.uri }} style={styles.galleryImage} />
-                <Pressable
-                  style={styles.removeBtn}
-                  onPress={() => removeGalleryImage(index)}
-                >
-                  <Text style={styles.removeBtnText}>×</Text>
-                </Pressable>
+        <Text style={styles.title}>{mode === "create" ? "Add Product" : "Edit Product"}</Text>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Store *</Text>
+          {renderDropdown({
+            label: "Select Store", value: storeId, placeholder: "Select Store",
+            options: stores.map((s) => ({ label: s.name, value: String(s.id) })),
+            onSelect: setStoreId, showModal: showStoreModal, setShowModal: setShowStoreModal,
+          })}
+        </View>
+
+        <View style={styles.switchRow}>
+          <Text style={styles.label}>Used Device</Text>
+          <Switch value={isUsed} onValueChange={setIsUsed} />
+        </View>
+
+        {isUsed && (
+          <View style={styles.usedCard}>
+            <Text style={styles.usedTitle}>Used Device Details</Text>
+
+            <View style={styles.field}>
+              <Text style={styles.label}>Condition</Text>
+              {renderDropdown({
+                label: "Select Condition Grade", value: conditionGrade, placeholder: "Select condition grade",
+                options: conditionOptions, onSelect: setConditionGrade,
+                showModal: showConditionModal, setShowModal: setShowConditionModal,
+              })}
+            </View>
+
+            <TextInput style={styles.input} placeholderTextColor={placeholderTextColor}
+              placeholder="Battery Health (%)" keyboardType="number-pad" value={batteryHealth} onChangeText={setBatteryHealth} />
+            <TextInput style={styles.input} placeholderTextColor={placeholderTextColor}
+              placeholder="Used Device IMEI" maxLength={20} value={imei} onChangeText={setImei} />
+            <TextInput style={styles.input} placeholderTextColor={placeholderTextColor}
+              placeholder="Warranty (days)" keyboardType="number-pad" value={warrantyDays} onChangeText={setWarrantyDays} />
+
+            <Text style={styles.subTitle}>Included Accessories</Text>
+            {[
+              { label: "Box", value: boxAvailable, setter: setBoxAvailable },
+              { label: "Charger", value: chargerAvailable, setter: setChargerAvailable },
+              { label: "Cable", value: cableAvailable, setter: setCableAvailable },
+              { label: "Headphones", value: headphonesAvailable, setter: setHeadphonesAvailable },
+            ].map(({ label, value, setter }) => (
+              <View key={label} style={styles.accessoryRow}>
+                <Text style={styles.accessoryLabel}>{label}</Text>
+                <Switch value={value} onValueChange={setter} />
               </View>
             ))}
           </View>
         )}
-      </View>
 
-      {/* SPECIFICATIONS */}
-      <View style={styles.field}>
-        <Text style={styles.sectionTitle}>Specifications</Text>
-        {specifications.map((spec, index) => (
-          <View key={index} style={styles.specRow}>
+        <View style={styles.field}>
+          <Text style={styles.label}>Main Category *</Text>
+          {renderDropdown({
+            label: "Select Main Category", value: parentCategoryId, placeholder: "Select Main Category",
+            options: parentCategories.map((c) => ({ label: c.name, value: String(c.id) })),
+            onSelect: (val) => { setParentCategoryId(val); setCategoryId(""); },
+            showModal: showMainCategoryModal, setShowModal: setShowMainCategoryModal,
+          })}
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Subcategory</Text>
+          {renderDropdown({
+            label: "Select Subcategory", value: categoryId, placeholder: "Select Subcategory",
+            options: subcategories.map((c) => ({ label: c.name, value: String(c.id) })),
+            onSelect: setCategoryId, showModal: showSubcategoryModal, setShowModal: setShowSubcategoryModal,
+            disabled: subcategories.length === 0,
+          })}
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Brand</Text>
+          {renderDropdown({
+            label: "Select Brand", value: brandId, placeholder: "Select Brand",
+            options: brands.map((b) => ({ label: b.name, value: String(b.id) })),
+            onSelect: setBrandId, showModal: showBrandModal, setShowModal: setShowBrandModal,
+          })}
+        </View>
+
+        <TextInput style={styles.input} placeholderTextColor={placeholderTextColor}
+          placeholder="Product Name *" value={name} onChangeText={setName} />
+
+        <TextInput style={[styles.input, styles.textArea]} placeholderTextColor={placeholderTextColor}
+          placeholder="Description" value={description} onChangeText={setDescription}
+          multiline numberOfLines={6} textAlignVertical="top" />
+
+        <View style={styles.row}>
+          <View style={styles.halfField}>
+            <Text style={styles.label}>Price (KD) *</Text>
+            <TextInput style={styles.input} placeholderTextColor={placeholderTextColor}
+              placeholder="0.00" keyboardType="decimal-pad" value={price} onChangeText={setPrice} />
+          </View>
+          <View style={styles.halfField}>
+            <Text style={styles.label}>Cost Price (KD)</Text>
+            <TextInput style={styles.input} placeholderTextColor={placeholderTextColor}
+              placeholder="0.00" keyboardType="decimal-pad" value={costPrice} onChangeText={setCostPrice} />
+          </View>
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>SKU</Text>
+          <TextInput style={styles.input} placeholderTextColor={placeholderTextColor}
+            placeholder="e.g., LSQ-WATCH-001" value={sku} onChangeText={setSku} autoCapitalize="characters" />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Barcode</Text>
+          <View style={styles.barcodeRow}>
             <TextInput
-              style={styles.specInput}
-              placeholder="Spec name"
-              value={spec.key}
-              onChangeText={(val) => updateSpecification(index, "key", val)}
-            />
-            <TextInput
-              style={styles.specInput}
-              placeholder="Spec value"
-              value={spec.value}
-              onChangeText={(val) => updateSpecification(index, "value", val)}
+              ref={barcodeInputRef}
+              style={styles.barcodeInput}
+              placeholderTextColor={placeholderTextColor}
+              placeholder="Enter or scan"
+              value={barcode}
+              onChangeText={setBarcode}
+              autoCapitalize="characters"
             />
             <Pressable
-              style={styles.removeSpecBtn}
-              onPress={() => removeSpecification(index)}
+              style={styles.scanBtn}
+              onPress={() => {
+                clearScannedBarcode();
+                router.push({ pathname: "/modal", params: { returnTo: "back" } });
+              }}
             >
-              <Text style={styles.removeBtnText}>×</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Ionicons name="barcode-outline" size={18} color="#fff" />
+                <Text style={styles.scanText}>Scan</Text>
+              </View>
             </Pressable>
           </View>
-        ))}
+        </View>
 
-        <Pressable style={styles.addSpecBtn} onPress={addSpecification}>
-          <Text style={styles.addSpecText}>+ Add Specification</Text>
-        </Pressable>
-      </View>
+        {usesUnitTracking && (
+          <View style={styles.unitsCard}>
+            <View style={styles.unitsHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sectionTitle}>Inventory Units</Text>
+                <Text style={styles.helperText}>
+                  Add per-device IMEI and serial details for the mobile app.
+                </Text>
+              </View>
+              <Pressable style={styles.addUnitBtn} onPress={addInventoryUnit}>
+                <Text style={styles.addUnitText}>+ Add Unit</Text>
+              </Pressable>
+            </View>
 
-      <Pressable
-        style={[styles.submitBtn, loading && styles.disabled]}
-        onPress={submit}
-        disabled={loading}
-      >
-        {loading ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.submitText}>
-            {mode === "create" ? "Save Product" : "Update Product"}
-          </Text>
+            {normalizedUnits.length === 0 && inventoryUnits.length === 0 && (
+              <Text style={styles.emptyUnitsText}>No units added yet.</Text>
+            )}
+
+            {inventoryUnits.map((unit, index) => (
+              <View key={unit.id ?? `unit-${index}`} style={styles.unitCard}>
+                <View style={styles.unitHeader}>
+                  <Text style={styles.unitTitle}>Unit {index + 1}</Text>
+                  <Pressable style={styles.unitRemoveBtn} onPress={() => removeInventoryUnit(index)}>
+                    <Text style={styles.unitRemoveText}>Remove</Text>
+                  </Pressable>
+                </View>
+
+                <TextInput
+                  style={styles.input}
+                  placeholderTextColor={placeholderTextColor}
+                  placeholder="IMEI 1"
+                  value={unit.imei1}
+                  onChangeText={(value) => updateInventoryUnit(index, "imei1", value)}
+                  keyboardType="number-pad"
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholderTextColor={placeholderTextColor}
+                  placeholder="IMEI 2"
+                  value={unit.imei2}
+                  onChangeText={(value) => updateInventoryUnit(index, "imei2", value)}
+                  keyboardType="number-pad"
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholderTextColor={placeholderTextColor}
+                  placeholder="Serial Number"
+                  value={unit.serialNumber}
+                  onChangeText={(value) => updateInventoryUnit(index, "serialNumber", value)}
+                />
+                <TextInput
+                  style={[styles.input, styles.inputNoMargin]}
+                  placeholderTextColor={placeholderTextColor}
+                  placeholder="Unit Barcode"
+                  value={unit.barcode}
+                  onChangeText={(value) => updateInventoryUnit(index, "barcode", value)}
+                  autoCapitalize="characters"
+                />
+              </View>
+            ))}
+          </View>
         )}
-      </Pressable>
+
+        <View style={styles.row}>
+          <View style={styles.halfField}>
+            <Text style={styles.label}>Stock *</Text>
+            <TextInput
+              style={[styles.input, usesUnitTracking && styles.inputDisabled]}
+              placeholderTextColor={placeholderTextColor}
+              placeholder="0"
+              keyboardType="number-pad"
+              value={usesUnitTracking ? String(normalizedUnits.length) : stock}
+              onChangeText={setStock}
+              editable={!usesUnitTracking}
+            />
+            {usesUnitTracking && (
+              <Text style={styles.helperText}>Stock is calculated from the number of inventory units.</Text>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Main Image</Text>
+          {mainImage && <Image source={{ uri: mainImage.uri }} style={styles.mainImagePreview} />}
+          <Pressable style={styles.imageBtn} onPress={pickMainImage}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Ionicons name="image-outline" size={18} color="#374151" />
+              <Text style={styles.imageBtnText}>{mainImage ? "Change Image" : "Pick Image"}</Text>
+            </View>
+          </Pressable>
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.label}>Gallery Images</Text>
+          <Pressable style={styles.imageBtn} onPress={pickGalleryImages}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Ionicons name="image-outline" size={18} color="#374151" />
+              <Text style={styles.imageBtnText}>Add Gallery Images</Text>
+            </View>
+          </Pressable>
+          {galleryImages.length > 0 && (
+            <View style={styles.galleryGrid}>
+              {galleryImages.map((img, index) => (
+                <View key={index} style={styles.galleryItem}>
+                  <Image source={{ uri: img.uri }} style={styles.galleryImage} resizeMethod="resize" resizeMode="cover" />
+                  <Pressable style={styles.removeBtn} onPress={() => removeGalleryImage(index)}>
+                    <Text style={styles.removeBtnText}>×</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+
+        <View style={styles.field}>
+          <Text style={styles.sectionTitle}>Specifications</Text>
+          {specifications.map((spec, index) => (
+            <View key={index} style={styles.specRow}>
+              <TextInput style={styles.specInput} placeholderTextColor={placeholderTextColor}
+                placeholder="Spec name" value={spec.key} onChangeText={(val) => updateSpecification(index, "key", val)} />
+              <TextInput style={styles.specInput} placeholderTextColor={placeholderTextColor}
+                placeholder="Spec value" value={spec.value} onChangeText={(val) => updateSpecification(index, "value", val)} />
+              <Pressable style={styles.removeSpecBtn} onPress={() => removeSpecification(index)}>
+                <Text style={styles.removeBtnText}>×</Text>
+              </Pressable>
+            </View>
+          ))}
+          <Pressable style={styles.addSpecBtn} onPress={addSpecification}>
+            <Text style={styles.addSpecText}>+ Add Specification</Text>
+          </Pressable>
+        </View>
+
+        <Pressable style={[styles.submitBtn, loading && styles.disabled]} onPress={submit} disabled={loading}>
+          {loading ? <ActivityIndicator color="#fff" /> : (
+            <Text style={styles.submitText}>{mode === "create" ? "Save Product" : "Update Product"}</Text>
+          )}
+        </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#fff",
-  },
-  scrollContent: {
-    padding: 16,
-  },
-  centered: {
-    justifyContent: "center",
+  container: { flex: 1, backgroundColor: "#fff" },
+  scrollContent: { padding: 16 },
+  centered: { flex: 1, justifyContent: "center", alignItems: "center" },
+  title: { fontSize: 24, fontWeight: "700", marginBottom: 16, color: "#111" },
+  backBtn: {
+    flexDirection: "row",
     alignItems: "center",
+    alignSelf: "flex-start",
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+    marginBottom: 14,
   },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 16,
-    color: "#666",
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: "700",
-    marginBottom: 20,
-    color: "#111",
-  },
-  field: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: "600",
-    marginBottom: 6,
-    color: "#374151",
-  },
+  backText: { marginLeft: 2, fontSize: 16, color: "#111", fontWeight: "600" },
+  field: { marginBottom: 16 },
+  label: { fontSize: 14, fontWeight: "600", marginBottom: 6, color: "#374151" },
   input: {
     borderWidth: 1,
     borderColor: "#d1d5db",
     borderRadius: 8,
     padding: 12,
     fontSize: 16,
+    color: "#111827",
     backgroundColor: "#fff",
     marginBottom: 12,
   },
-  textArea: {
-    height: 120,
-    paddingTop: 12,
-  },
+  inputNoMargin: { marginBottom: 0 },
+  inputDisabled: { backgroundColor: "#f3f4f6", color: "#6b7280" },
+  textArea: { height: 120, paddingTop: 12 },
+  placeholderText: { color: "#9ca3af" },
   pickerWrapper: {
     borderWidth: 1,
     borderColor: "#d1d5db",
     borderRadius: 8,
     overflow: "hidden",
+    backgroundColor: "#fff",
   },
-  picker: {
-    height: 50,
+  picker: { height: 50 },
+  iosDropdownButton: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    backgroundColor: "#fff",
   },
+  iosDropdownText: { fontSize: 16, color: "#111827" },
+  iosDropdownDisabled: { opacity: 0.6 },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  dropdownModal: {
+    width: "100%",
+    maxHeight: "70%",
+    backgroundColor: "#fff",
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  dropdownTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#111827",
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e5e7eb",
+  },
+  dropdownItem: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f3f4f6",
+  },
+  dropdownItemSelected: { backgroundColor: "#eff6ff" },
+  dropdownItemText: { fontSize: 16, color: "#111827" },
+  dropdownItemTextSelected: { color: "#2563eb", fontWeight: "600" },
   switchRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -773,18 +889,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     marginBottom: 12,
   },
-  row: {
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 16,
-  },
-  halfField: {
-    flex: 1,
-  },
-  barcodeRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
+  row: { flexDirection: "row", gap: 12, marginBottom: 16 },
+  halfField: { flex: 1 },
+  barcodeRow: { flexDirection: "row", gap: 8 },
   barcodeInput: {
     flex: 1,
     borderWidth: 1,
@@ -792,6 +899,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 12,
     fontSize: 16,
+    color: "#111827",
+    backgroundColor: "#fff",
   },
   scanBtn: {
     backgroundColor: "#111",
@@ -799,11 +908,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     justifyContent: "center",
   },
-  scanText: {
-    color: "#fff",
-    fontWeight: "600",
-    fontSize: 14,
-  },
+  scanText: { color: "#fff", fontWeight: "600", fontSize: 14 },
   imageBtn: {
     backgroundColor: "#f3f4f6",
     padding: 14,
@@ -813,11 +918,7 @@ const styles = StyleSheet.create({
     borderColor: "#d1d5db",
     borderStyle: "dashed",
   },
-  imageBtnText: {
-    color: "#374151",
-    fontWeight: "600",
-    fontSize: 15,
-  },
+  imageBtnText: { color: "#374151", fontWeight: "600", fontSize: 15 },
   mainImagePreview: {
     width: "100%",
     height: 200,
@@ -831,16 +932,8 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 12,
   },
-  galleryItem: {
-    width: "48%",
-    aspectRatio: 1,
-    position: "relative",
-  },
-  galleryImage: {
-    width: "100%",
-    height: "100%",
-    borderRadius: 8,
-  },
+  galleryItem: { width: "48%", aspectRatio: 1, position: "relative" },
+  galleryImage: { width: "100%", height: "100%", borderRadius: 8 },
   removeBtn: {
     position: "absolute",
     top: 4,
@@ -864,10 +957,61 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     color: "#111",
   },
+  helperText: {
+    fontSize: 13,
+    color: "#6b7280",
+    lineHeight: 18,
+  },
+  unitsCard: {
+    backgroundColor: "#f9fafb",
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
+  },
+  unitsHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 12,
+  },
+  addUnitBtn: {
+    backgroundColor: "#111827",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  addUnitText: { color: "#fff", fontWeight: "700", fontSize: 13 },
+  emptyUnitsText: { color: "#6b7280", fontSize: 14 },
+  unitCard: {
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    backgroundColor: "#fff",
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+  },
+  unitHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  unitTitle: { fontSize: 15, fontWeight: "700", color: "#111827" },
+  unitRemoveBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: "#fee2e2",
+  },
+  unitRemoveText: { color: "#b91c1c", fontWeight: "700", fontSize: 12 },
   specRow: {
     flexDirection: "row",
     gap: 8,
-    marginBottom: 8,
+    marginBottom: 10,
+    alignItems: "center",
   },
   specInput: {
     flex: 1,
@@ -876,74 +1020,62 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 10,
     fontSize: 14,
+    color: "#111827",
+    backgroundColor: "#fff",
   },
   removeSpecBtn: {
     backgroundColor: "#ef4444",
-    width: 36,
-    borderRadius: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     justifyContent: "center",
     alignItems: "center",
   },
   addSpecBtn: {
-    backgroundColor: "#e5e7eb",
     padding: 12,
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+    borderStyle: "dashed",
     alignItems: "center",
     marginTop: 8,
   },
-  addSpecText: {
-    color: "#374151",
-    fontWeight: "600",
-    fontSize: 14,
-  },
+  addSpecText: { color: "#6b7280", fontSize: 14, fontWeight: "600" },
   submitBtn: {
-    backgroundColor: "#2563eb",
+    backgroundColor: "#111",
     padding: 16,
     borderRadius: 12,
     alignItems: "center",
-    marginTop: 20,
+    marginTop: 8,
   },
-  submitText: {
-    color: "#fff",
-    fontWeight: "700",
-    fontSize: 16,
-  },
-  disabled: {
-    opacity: 0.6,
-  },
+  submitText: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  disabled: { opacity: 0.6 },
   usedCard: {
     backgroundColor: "#f9fafb",
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
     borderRadius: 12,
     padding: 16,
-    marginBottom: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
   },
-
   usedTitle: {
     fontSize: 16,
     fontWeight: "700",
     marginBottom: 12,
     color: "#111",
   },
-
   subTitle: {
     fontSize: 14,
     fontWeight: "600",
-    marginTop: 12,
-    marginBottom: 8,
     color: "#374151",
+    marginTop: 8,
+    marginBottom: 8,
   },
-
   accessoryRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     paddingVertical: 6,
   },
-
-  accessoryLabel: {
-    fontSize: 14,
-    color: "#374151",
-  },
+  accessoryLabel: { fontSize: 14, color: "#374151" },
 });

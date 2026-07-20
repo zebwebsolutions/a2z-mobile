@@ -6,15 +6,17 @@
     "orientation": "portrait",
     "scheme": "a2z",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "icon": "./assets/splashscreen_logo.png",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.a2z",
-      "icon": "./assets/splashscreen_logo.png"
+      "bundleIdentifier": "com.a2zkwt.app",
+      "icon": "./assets/splashscreen_logo.png",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "com.a2z",
+      "package": "com.a2zkwt.app",
       "icon": "./assets/splashscreen_logo.png",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE"

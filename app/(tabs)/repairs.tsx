@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  useColorScheme,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -22,6 +23,8 @@ export default function RepairsScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState<Repair['status'] | null>(null);
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === 'dark'; 
 
 
   useEffect(() => {
@@ -106,10 +109,10 @@ export default function RepairsScreen() {
     <View style={styles.container}>
       {/* HEADER */}
       <View style={styles.header}>
-        <Text style={styles.title}>Repairs</Text>
+        <Text style={[styles.title, {color: isDark ? '#f9fafb' : '#111827'}]}>Repairs</Text>
 
         <Pressable style={styles.addBtn} onPress={createRepair}>
-          <Text style={styles.addText}>+ New</Text>
+          <Text style={[styles.addText, {color: isDark ? '#f9fafb' : '#111827'}]}>+ New</Text>
         </Pressable>
       </View>
 

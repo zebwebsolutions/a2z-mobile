@@ -10,6 +10,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 
 import {
   fetchRepair,
@@ -76,6 +77,11 @@ export default function RepairDetailScreen() {
         { paddingTop: insets.top + 8 },
       ]}
     >
+      <Pressable style={styles.topBack} onPress={() => router.back()}>
+        <Ionicons name="chevron-back" size={18} color="#111" />
+        <Text style={styles.topBackText}>Back</Text>
+      </Pressable>
+
       <Text style={styles.title}>Repair #{repair.id}</Text>
 
       {/* CUSTOMER */}
@@ -146,12 +152,6 @@ export default function RepairDetailScreen() {
         </Text>
       </View>
 
-      <Pressable
-        style={styles.backBtn}
-        onPress={() => router.back()}
-      >
-        <Text style={styles.backText}>Back</Text>
-      </Pressable>
     </ScrollView>
   );
 }
@@ -170,6 +170,20 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '700',
     marginBottom: 16,
+  },
+  topBack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+    marginBottom: 14,
+  },
+  topBackText: {
+    marginLeft: 2,
+    fontSize: 16,
+    color: '#111',
+    fontWeight: '600',
   },
   section: {
     marginBottom: 18,
@@ -207,16 +221,5 @@ const styles = StyleSheet.create({
   },
   activeText: {
     color: '#fff',
-  },
-  backBtn: {
-    marginTop: 30,
-    padding: 14,
-    borderRadius: 10,
-    backgroundColor: '#e5e7eb',
-    alignItems: 'center',
-  },
-  backText: {
-    fontSize: 16,
-    fontWeight: '600',
   },
 });

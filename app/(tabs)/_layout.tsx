@@ -37,7 +37,6 @@ export default function TabLayout() {
             ),
           }}
         />
-
         <Tabs.Screen
           name="orders"
           options={{
@@ -47,7 +46,6 @@ export default function TabLayout() {
             ),
           }}
         />
-
         <Tabs.Screen
           name="products"
           options={{
@@ -58,13 +56,6 @@ export default function TabLayout() {
           }}
         />
         <Tabs.Screen
-          name="products/[id]"
-          options={{
-            href: null,
-          }}
-        />
-
-        <Tabs.Screen
           name="repairs"
           options={{
             title: 'Repairs',
@@ -73,7 +64,6 @@ export default function TabLayout() {
             ),
           }}
         />
-
         <Tabs.Screen
           name="profile"
           options={{
