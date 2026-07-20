@@ -36,7 +36,7 @@ export default function ProductsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'warning' } | null>(null);
   const mountedRef = useRef(true);
-  const requestInFlightRef = useRef(false);
+  const latestRequestRef = useRef(0);
   const hasMoreRef = useRef(true);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -64,11 +64,11 @@ export default function ProductsScreen() {
   }, [search]);
 
   const fetchProducts = async (q = '', pageNumber = 1) => {
-    if (requestInFlightRef.current) return;
     if (!hasMoreRef.current && pageNumber !== 1) return;
 
+    const requestId = ++latestRequestRef.current;
+
     try {
-      requestInFlightRef.current = true;
       if (!mountedRef.current) return;
 
       if (pageNumber === 1) {
@@ -86,7 +86,7 @@ export default function ProductsScreen() {
 
       const newProducts = res.data.data;
 
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || requestId !== latestRequestRef.current) return;
 
       setProducts((prev) => {
         const merged = pageNumber === 1 ? newProducts : [...prev, ...newProducts];
@@ -102,14 +102,13 @@ export default function ProductsScreen() {
       setPage(res.data.current_page);
       setHasMore(res.data.current_page < res.data.last_page);
     } catch (e: any) {
+      if (requestId !== latestRequestRef.current) return;
       Alert.alert(
         'Network error',
         e?.response?.data?.message || 'Unable to load products'
       );
     } finally {
-      requestInFlightRef.current = false;
-
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || requestId !== latestRequestRef.current) return;
       setLoading(false);
       setLoadingMore(false);
     }
@@ -232,7 +231,10 @@ export default function ProductsScreen() {
                     item.stock === 0 && styles.disabled,
                   ]}
                   disabled={item.stock === 0}
-                  onPress={() => handleAdd(item)}
+                  onPress={(event) => {
+                    event.stopPropagation();
+                    handleAdd(item);
+                  }}
                 >
                   <Text style={styles.addText}>+</Text>
                 </Pressable>

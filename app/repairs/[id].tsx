@@ -35,7 +35,7 @@ export default function RepairDetailScreen() {
 
   useEffect(() => {
     loadRepair();
-  }, []);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadRepair = async () => {
     try {

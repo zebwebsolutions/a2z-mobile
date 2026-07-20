@@ -11,6 +11,7 @@ export type SubmitOrderPayload = {
   receipt_language?: 'en' | 'ar';
 
   items: {
+    type: 'product' | 'spare_part';
     id: number;      // product_id (backend expects this)
     price: number;
     qty: number;
@@ -30,6 +31,7 @@ export async function submitOrder(payload: SubmitOrderPayload) {
     receipt_language: payload.receipt_language || 'en',
 
     items: payload.items.map((item) => ({
+      type: item.type,
       id: item.id,
       price: Number(item.price) || 0,
       qty: Number(item.qty) || 1,

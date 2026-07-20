@@ -41,7 +41,7 @@ export default function OrdersScreen() {
 
   useEffect(() => {
     loadOrders(1);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -50,7 +50,7 @@ export default function OrdersScreen() {
       loadOrders(1, true);
     }, 800);
     return () => clearTimeout(timer);
-  }, [search, dateFilter, paymentFilter, statusFilter]);
+  }, [search, dateFilter, paymentFilter, statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadOrders = async (pageNumber = 1, refresh = false) => {
     if (loadingMore || (!hasMore && pageNumber !== 1)) return;

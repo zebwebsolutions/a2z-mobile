@@ -41,14 +41,14 @@ export const useAuthStore = create<AuthState>((set) => ({
           loading: false,
           hydrated: true,
         });
-      } catch (verifyError) {
+      } catch {
         // Token invalid/expired - clear everything
         await SecureStore.deleteItemAsync('token');
         await SecureStore.deleteItemAsync('user');
         delete api.defaults.headers.common.Authorization;
         set({ token: null, user: null, loading: false, hydrated: true });
       }
-    } catch (e) {
+    } catch {
       delete api.defaults.headers.common.Authorization;
       set({ token: null, user: null, loading: false, hydrated: true });
     }
@@ -67,12 +67,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
     const res = await api.post('/login', payload);
 
-    console.log('Login response status:', res.status);
-    console.log('Login response data:', res.data);
-
     const {token, user} = res.data;
-
-    console.log('Login response:', { token, user });
 
     if (!token || !user) {
       throw new Error('Invalid login response');
@@ -111,3 +106,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
 }));
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    if (error?.response?.status === 401 && useAuthStore.getState().token) {
+      await useAuthStore.getState().logout();
+    }
+    return Promise.reject(error);
+  }
+);

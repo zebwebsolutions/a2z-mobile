@@ -14,8 +14,6 @@ export default function Login() {
   const handleLogin = async () => {
     if (loading) return;
 
-    console.log('Login attempt:', { email, password });
-
     if (!email || !password) {
       Alert.alert('Error', 'Please enter email and password');
       return;
@@ -23,10 +21,8 @@ export default function Login() {
 
     try {
       await login(email, password);
-      console.log('Login successful!');
       // navigation handled by RootLayout
     } catch (err: any) {
-      console.log('Login error in component:', err);
       Alert.alert(
         'Login failed',
         err?.response?.data?.message || 'Invalid credentials'

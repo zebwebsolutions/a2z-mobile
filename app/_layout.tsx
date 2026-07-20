@@ -40,7 +40,7 @@ export default function RootLayout() {
     } else if (token && inAuthGroup) {
       router.replace('/(tabs)/sales');
     }
-  }, [token, hydrated]); // ← intentionally omit `segments` to stop the loop
+  }, [token, hydrated]); // eslint-disable-line react-hooks/exhaustive-deps -- redirects intentionally react only to auth changes
                           //   segments change IS a consequence of the redirect,
                           //   not a new trigger for one.
 

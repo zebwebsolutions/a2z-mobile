@@ -17,7 +17,7 @@ export default function ReceiptScreen() {
 
   useEffect(() => {
     loadOrder();
-  }, []);
+  }, [order_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadOrder = async () => {
     try {

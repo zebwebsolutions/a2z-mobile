@@ -71,7 +71,7 @@ export default function Sales() {
         const success = addItem({
           id: result.id,
           name: result.name,
-          barcode,
+          barcode: result.barcode,
           price: Number(result.price),
           stock: result.stock,
           type: result.type || 'product',
@@ -86,7 +86,7 @@ export default function Sales() {
           );
           showFeedback('Stock limit reached', 'warning');
         }
-      } catch (e) {
+      } catch {
         if (!active) return;
         showFeedback('Failed to scan product', 'warning');
       } finally {

@@ -1,51 +1,48 @@
-# Welcome to your Expo app 👋
+# A2Z Mobile
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Expo/React Native point-of-sale and inventory application for A2Z. The app includes authentication, barcode scanning, sales and checkout, orders, products, and repair tracking.
 
-## Get started
+## Requirements
 
-1. Install dependencies
+- Node.js 20 or newer
+- npm
+- Android Studio or Xcode for native development
+- An A2Z API instance and user account
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Setup
 
 ```bash
-npm run reset-project
+npm install
+cp .env.example .env.local
+npm start
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+`EXPO_PUBLIC_API_URL` must include the API path, for example `https://example.com/api`. When it is omitted, the production API URL is used.
 
-## Learn more
+## Quality checks
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+npm run check
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+This runs strict TypeScript checking followed by ESLint. Run it before creating a pull request.
 
-## Join the community
+## Builds
 
-Join our community of developers creating universal apps.
+```bash
+eas build --profile preview --platform android
+eas build --profile production --platform android
+eas build --profile production --platform ios
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
-# a2z-mobile
+Preview Android builds produce installable APKs. Production Android builds use the default app-bundle format for store submission.
+
+## Main routes
+
+- `/auth/login` – authentication
+- `/(tabs)/sales` – barcode sales and cart
+- `/(tabs)/products` – product search and inventory
+- `/(tabs)/orders` – order history and receipts
+- `/(tabs)/repairs` – repair jobs
+
+Authentication tokens are stored with Expo SecureStore. Do not log credentials, API responses containing tokens, or customer data.

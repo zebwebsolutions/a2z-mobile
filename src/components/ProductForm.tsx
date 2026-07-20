@@ -167,8 +167,6 @@ export default function ProductForm({
   const usesUnitTracking = isPhoneLikeCategory(parentCategoryId) || inventoryUnits.length > 0;
   const formCacheKey = `${String(authUser?.id ?? "guest")}:${String(authUser?.role ?? "unknown")}:${String(authUser?.store_id ?? "none")}`;
 
-  useEffect(() => { fetchData(); }, [fetchData]);
-
   useEffect(() => {
     if (!scannedBarcode) return;
     setBarcode(String(scannedBarcode));
@@ -311,6 +309,10 @@ export default function ProductForm({
       setDataLoading(false);
     }
   }, [formCacheKey]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   const setMainImageFromAsset = (asset: ImagePicker.ImagePickerAsset) => {
     setMainImage({ uri: asset.uri, name: asset.fileName ?? `main-${Date.now()}.jpg`, type: "image/jpeg", size: asset.fileSize });

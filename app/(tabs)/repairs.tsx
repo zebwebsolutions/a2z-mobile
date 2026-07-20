@@ -6,10 +6,11 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
+  Alert,
   useColorScheme,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { fetchRepairs, Repair } from '@/src/services/repair.service';
 
@@ -23,13 +24,14 @@ export default function RepairsScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState<Repair['status'] | null>(null);
+  const latestRequestRef = useRef(0);
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark'; 
 
 
   useEffect(() => {
     loadRepairs(1);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -39,12 +41,13 @@ export default function RepairsScreen() {
     }, 600);
 
     return () => clearTimeout(t);
-  }, [search, statusFilter]);
+  }, [search, statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
 
   const loadRepairs = async (pageNumber = 1, refresh = false) => {
     if (loadingMore || (!hasMore && pageNumber !== 1)) return;
+    const requestId = ++latestRequestRef.current;
 
     try {
       if (pageNumber === 1) {
@@ -59,6 +62,8 @@ export default function RepairsScreen() {
         status: statusFilter || undefined,
       });
 
+      if (requestId !== latestRequestRef.current) return;
+
       setRepairs((prev) =>
         pageNumber === 1 ? data.data : [...prev, ...data.data]
       );
@@ -66,8 +71,10 @@ export default function RepairsScreen() {
       setPage(data.current_page);
       setHasMore(data.current_page < data.last_page);
     } catch {
-      alert('Failed to load repairs');
+      if (requestId !== latestRequestRef.current) return;
+      Alert.alert('Error', 'Failed to load repairs');
     } finally {
+      if (requestId !== latestRequestRef.current) return;
       setLoading(false);
       setLoadingMore(false);
     }
@@ -158,6 +165,15 @@ export default function RepairsScreen() {
           await loadRepairs(1, true);
           setRefreshing(false);
         }}
+        onEndReached={() => {
+          if (hasMore && !loadingMore) {
+            loadRepairs(page + 1);
+          }
+        }}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={
+          loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} /> : null
+        }
         ListEmptyComponent={
           !loading ? (
             <Text style={styles.empty}>No repairs found</Text>

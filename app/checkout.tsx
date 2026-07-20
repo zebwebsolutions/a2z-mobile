@@ -76,6 +76,16 @@ export default function CheckoutScreen() {
   const checkout = async (paymentMethod: 'cash' | 'card') => {
     if (loading || !validate()) return;
 
+    if (discount.trim() && (!Number.isFinite(Number(discount)) || Number(discount) < 0)) {
+      Alert.alert('Invalid discount', 'Enter a valid non-negative discount amount');
+      return;
+    }
+
+    if (numericDiscount > safeTotal) {
+      Alert.alert('Invalid discount', 'Discount cannot exceed the cart subtotal');
+      return;
+    }
+
     try {
       setProcessingMethod(paymentMethod);
       setLoading(true);
@@ -89,6 +99,7 @@ export default function CheckoutScreen() {
         customer_type: customerType,
         receipt_language: receiptLanguage,
         items: cart.map(item => ({
+          type: item.type,
           id: item.id,
           price: item.price,
           qty: item.qty,
