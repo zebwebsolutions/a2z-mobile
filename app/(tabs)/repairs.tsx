@@ -7,12 +7,18 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
-  useColorScheme,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 
 import { fetchRepairs, Repair } from '@/src/services/repair.service';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+
+function formatRepairDate(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString();
+}
 
 export default function RepairsScreen() {
   const router = useRouter();
@@ -88,7 +94,7 @@ export default function RepairsScreen() {
     router.push('/repairs/new');
   };
 
-  const renderStatus = (status: Repair['status']) => {
+  const renderStatus = (status?: Repair['status']) => {
     const map = {
       pending: styles.pending,
       in_progress: styles.inProgress,
@@ -97,35 +103,38 @@ export default function RepairsScreen() {
       cancelled: styles.cancelled,
     };
 
+    const safeStatus = status && map[status] ? status : 'pending';
+
     return (
-      <Text style={[styles.status, map[status]]}>
-        {status.replace('_', ' ').toUpperCase()}
+      <Text style={[styles.status, map[safeStatus]]}>
+        {safeStatus.replace('_', ' ').toUpperCase()}
       </Text>
     );
   };
 
   if (loading) {
     return (
-      <View style={styles.center}>
+      <View style={[styles.center, isDark && styles.containerDark]}>
         <ActivityIndicator size="large" />
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isDark && styles.containerDark]}>
       {/* HEADER */}
       <View style={styles.header}>
         <Text style={[styles.title, {color: isDark ? '#f9fafb' : '#111827'}]}>Repairs</Text>
 
         <Pressable style={styles.addBtn} onPress={createRepair}>
-          <Text style={[styles.addText, {color: isDark ? '#f9fafb' : '#111827'}]}>+ New</Text>
+          <Text style={styles.addText}>+ New</Text>
         </Pressable>
       </View>
 
       <TextInput
-        style={styles.search}
+        style={[styles.search, isDark && styles.inputDark]}
         placeholder="Search repairs..."
+        placeholderTextColor={isDark ? '#9ca3af' : '#6b7280'}
         value={search}
         onChangeText={setSearch}
       />
@@ -136,6 +145,7 @@ export default function RepairsScreen() {
             key={s}
             style={[
               styles.chip,
+              isDark && styles.chipDark,
               statusFilter === s && styles.chipActive,
             ]}
             onPress={() =>
@@ -145,6 +155,7 @@ export default function RepairsScreen() {
             <Text
               style={[
                 styles.chipText,
+                isDark && styles.textPrimaryDark,
                 statusFilter === s && styles.chipTextActive,
               ]}
             >
@@ -181,23 +192,29 @@ export default function RepairsScreen() {
         }
         renderItem={({ item }) => (
           <Pressable
-            style={styles.card}
+            style={[styles.card, isDark && styles.cardDark]}
             onPress={() => openRepair(item.id)}
           >
             <View style={styles.row}>
-              <Text style={styles.device} numberOfLines={1}>
+              <Text style={[styles.device, isDark && styles.textPrimaryDark]} numberOfLines={1}>
                 {item.device_model}
               </Text>
               {renderStatus(item.status)}
             </View>
 
-            <Text style={styles.customer}>
+            <Text style={[styles.customer, isDark && styles.textSecondaryDark]}>
               {item.customer_name} • {item.customer_phone}
             </Text>
 
-            <Text style={styles.issue} numberOfLines={2}>
+            <Text style={[styles.issue, isDark && styles.textMutedDark]} numberOfLines={2}>
               {item.problem_description}
             </Text>
+
+            {formatRepairDate(item.created_at) && (
+              <Text style={[styles.date, isDark && styles.textMutedDark]}>
+                {formatRepairDate(item.created_at)}
+              </Text>
+            )}
           </Pressable>
         )}
       />
@@ -209,6 +226,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     padding: 16,
+  },
+  containerDark: {
+    backgroundColor: '#0b1220',
   },
   center: {
     flex: 1,
@@ -243,6 +263,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#eee',
   },
+  cardDark: {
+    backgroundColor: '#111827',
+    borderColor: '#374151',
+  },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -263,6 +287,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
     fontSize: 13,
     color: '#666',
+  },
+  date: {
+    marginTop: 12,
+    fontSize: 12,
+    color: '#6b7280',
   },
   status: {
     fontSize: 11,
@@ -314,6 +343,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#2563eb',
     borderColor: '#2563eb',
   },
+  chipDark: {
+    backgroundColor: '#111827',
+    borderColor: '#4b5563',
+  },
   chipText: {
     fontSize: 12,
     color: '#333',
@@ -329,6 +362,20 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 8,
     backgroundColor: '#fff',
+  },
+  inputDark: {
+    backgroundColor: '#111827',
+    borderColor: '#4b5563',
+    color: '#f9fafb',
+  },
+  textPrimaryDark: {
+    color: '#f9fafb',
+  },
+  textSecondaryDark: {
+    color: '#d1d5db',
+  },
+  textMutedDark: {
+    color: '#9ca3af',
   },
 
 });

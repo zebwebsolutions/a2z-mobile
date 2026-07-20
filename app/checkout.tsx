@@ -10,7 +10,6 @@ import {
   Platform,
   Modal,
   TouchableOpacity,
-  useColorScheme,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSalesStore } from '@/src/stores/sales.store';
@@ -18,6 +17,7 @@ import { submitOrder } from '@/src/services/order.service';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Picker } from '@react-native-picker/picker';
 import { Ionicons } from '@expo/vector-icons';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export default function CheckoutScreen() {
   const router = useRouter();
@@ -28,6 +28,7 @@ export default function CheckoutScreen() {
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
   const [customerType, setCustomerType] = useState<'vip' | 'good' | 'normal' | 'bad'>('normal');
   const [receiptLanguage, setReceiptLanguage] = useState<'en' | 'ar'>('en');
   const [discount, setDiscount] = useState('');
@@ -96,6 +97,7 @@ export default function CheckoutScreen() {
         discount: numericDiscount,
         customer_name: customerName,
         customer_phone: customerPhone,
+        customer_address: customerAddress.trim(),
         customer_type: customerType,
         receipt_language: receiptLanguage,
         items: cart.map(item => ({
@@ -116,6 +118,7 @@ export default function CheckoutScreen() {
           payment_method: paymentMethod,
           customer_name: customerName,
           customer_phone: customerPhone,
+          customer_address: customerAddress.trim(),
           customer_type: customerType,
           receipt_language: receiptLanguage,
           discount: numericDiscount,
@@ -161,6 +164,18 @@ export default function CheckoutScreen() {
         keyboardType="phone-pad"
         value={customerPhone}
         onChangeText={setCustomerPhone}
+      />
+
+      <Text style={[styles.label, {color: isDark ? '#f9fafb' : '#111827'}]}>Customer Address</Text>
+      <TextInput
+        style={[styles.input, styles.addressInput]}
+        placeholderTextColor={placeholderTextColor}
+        placeholder="Enter customer address"
+        value={customerAddress}
+        onChangeText={setCustomerAddress}
+        multiline
+        numberOfLines={3}
+        textAlignVertical="top"
       />
 
       <Text style={[styles.label, {color: isDark ? '#f9fafb' : '#111827'}]}>Customer Type</Text>
@@ -368,6 +383,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#111827',
     backgroundColor: '#fff',
+  },
+  addressInput: {
+    minHeight: 80,
   },
   pickerWrapper: {
     borderWidth: 1,

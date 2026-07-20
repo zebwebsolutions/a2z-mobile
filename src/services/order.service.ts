@@ -7,6 +7,7 @@ export type SubmitOrderPayload = {
 
   customer_name?: string;
   customer_phone?: string;
+  customer_address?: string;
   customer_type?: 'vip' | 'good' | 'normal' | 'bad';
   receipt_language?: 'en' | 'ar';
 
@@ -27,6 +28,7 @@ export async function submitOrder(payload: SubmitOrderPayload) {
 
     customer_name: payload.customer_name || null,
     customer_phone: payload.customer_phone || null,
+    customer_address: payload.customer_address || null,
     customer_type: payload.customer_type || null,
     receipt_language: payload.receipt_language || 'en',
 

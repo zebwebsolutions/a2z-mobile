@@ -1,12 +1,17 @@
-import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert, useColorScheme } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/src/services/api';
 import { Ionicons } from '@expo/vector-icons';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export default function ReceiptScreen() {
-  const { order_id, discount } = useLocalSearchParams<{ order_id: string; discount?: string }>();
+  const { order_id, discount, customer_address } = useLocalSearchParams<{
+    order_id: string;
+    discount?: string;
+    customer_address?: string;
+  }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -86,6 +91,12 @@ export default function ReceiptScreen() {
 
         <Text><Text style={styles.label}>Customer:</Text> {order.customer_name}</Text>
         <Text><Text style={styles.label}>Phone:</Text> {order.customer_phone}</Text>
+        {(order.customer_address || customer_address) && (
+          <Text>
+            <Text style={styles.label}>Address:</Text>{' '}
+            {order.customer_address || customer_address}
+          </Text>
+        )}
         {order.customer_type && (
           <Text>
             <Text style={styles.label}>Type:</Text>{" "}

@@ -22,6 +22,12 @@ type Order = {
   created_at: string;
 };
 
+function formatOrderDate(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString();
+}
+
 export default function OrdersScreen() {
   const router = useRouter();
   const controllerRef = useRef<AbortController | null>(null);
@@ -297,14 +303,13 @@ export default function OrdersScreen() {
               {item.customer_name || 'Walk-in customer'}
             </Text>
 
-            <View style={styles.row}>
-              <Text style={styles.date}>
-                {new Date(item.created_at).toLocaleString()}
-              </Text>
-              <Text style={styles.total}>
-                {Number(item.total).toFixed(2)} KWD
-              </Text>
-            </View>
+            <Text style={styles.total}>
+              {Number(item.total).toFixed(2)} KWD
+            </Text>
+
+            {formatOrderDate(item.created_at) && (
+              <Text style={styles.date}>{formatOrderDate(item.created_at)}</Text>
+            )}
           </Pressable>
         )}
       />
@@ -404,10 +409,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   date: {
+    marginTop: 12,
     fontSize: 12,
     color: '#666',
   },
   total: {
+    alignSelf: 'flex-end',
     fontSize: 14,
     fontWeight: '700',
   },

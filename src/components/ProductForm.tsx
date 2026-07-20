@@ -18,7 +18,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "expo-router";
 import { api } from "@/src/services/api";
 import * as ImagePicker from "expo-image-picker";
-import { Picker } from "@react-native-picker/picker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useScanStore } from "@/src/stores/scan.store";
@@ -116,7 +115,6 @@ export default function ProductForm({
   const [showSubcategoryModal, setShowSubcategoryModal] = useState(false);
   const [showBrandModal, setShowBrandModal] = useState(false);
 
-  const isIOS = Platform.OS === "ios";
   const placeholderTextColor = "#6b7280";
   const draftHydrated = useRef(false);
   const appliedProductId = useRef<number | string | null>(null);
@@ -228,49 +226,63 @@ export default function ProductForm({
 
   useEffect(() => {
     if (!initialData || dataLoading) return;
-    const productId = initialData.id ?? initialData.name ?? null;
+    const productData = initialData?.data?.product
+      ?? initialData?.product
+      ?? initialData?.data
+      ?? initialData;
+    if (!productData || typeof productData !== "object") return;
+
+    const productId = productData.id ?? productData.name ?? null;
     if (productId !== null && appliedProductId.current === productId) return;
     appliedProductId.current = productId;
 
     const baseUrl = api.defaults.baseURL?.replace("/api", "") || "";
-    const toAbsoluteUrl = (path: string) => path.startsWith("http") ? path : `${baseUrl}/storage/${path}`;
+    const toAbsoluteUrl = (raw: unknown) => {
+      const path = typeof raw === "string"
+        ? raw
+        : String((raw as any)?.url ?? (raw as any)?.path ?? (raw as any)?.image_url ?? "");
+      if (!path) return null;
+      return path.startsWith("http") ? path : `${baseUrl}/storage/${path.replace(/^\/+/, "")}`;
+    };
 
-    setStoreId(String(initialData.store_id ?? ""));
-    setParentCategoryId(String(initialData.parent_category_id ?? ""));
-    setCategoryId(String(initialData.category_id ?? ""));
-    setBrandId(String(initialData.brand_id ?? ""));
-    setName(initialData.name ?? "");
-    setDescription(initialData.description ?? "");
-    setPrice(String(initialData.price ?? ""));
-    setCostPrice(String(initialData.cost_price ?? ""));
-    setStock(String(initialData.stock ?? ""));
-    setSku(initialData.sku ?? "");
-    setBarcode(initialData.barcode ?? "");
-    setInventoryUnits(normalizeInventoryUnits(initialData.units));
+    setStoreId(String(productData.store_id ?? ""));
+    setParentCategoryId(String(productData.parent_category_id ?? ""));
+    setCategoryId(String(productData.category_id ?? ""));
+    setBrandId(String(productData.brand_id ?? ""));
+    setName(String(productData.name ?? ""));
+    setDescription(String(productData.description ?? ""));
+    setPrice(String(productData.price ?? ""));
+    setCostPrice(String(productData.cost_price ?? ""));
+    setStock(String(productData.stock ?? ""));
+    setSku(String(productData.sku ?? ""));
+    setBarcode(String(productData.barcode ?? ""));
+    setInventoryUnits(normalizeInventoryUnits(productData.units ?? productData.inventory_units));
 
-    if (initialData.image) setMainImage({ uri: toAbsoluteUrl(initialData.image), name: "image", type: "image/jpeg" });
-    if (initialData.gallery && Array.isArray(initialData.gallery)) {
-      setGalleryImages(initialData.gallery.map((url: string, i: number) => ({
-        uri: toAbsoluteUrl(url), name: `existing-gallery-${i}.jpg`, type: "image/jpeg",
-      })));
+    const mainImageUrl = toAbsoluteUrl(productData.image);
+    if (mainImageUrl) setMainImage({ uri: mainImageUrl, name: "image", type: "image/jpeg" });
+    if (Array.isArray(productData.gallery)) {
+      setGalleryImages(productData.gallery.flatMap((entry: unknown, i: number) => {
+        const uri = toAbsoluteUrl(entry);
+        return uri ? [{ uri, name: `existing-gallery-${i}.jpg`, type: "image/jpeg" }] : [];
+      }));
     }
 
-    const usedFlag = Number(initialData.is_used) === 1 || initialData.is_used === true;
+    const usedFlag = Number(productData.is_used) === 1 || productData.is_used === true;
     setIsUsed(usedFlag);
 
-    const ud = initialData.used_device_details ?? initialData.usedDeviceDetails ??
-      initialData.used_device_detail ?? initialData.usedDeviceDetail;
+    const ud = productData.used_device_details ?? productData.usedDeviceDetails ??
+      productData.used_device_detail ?? productData.usedDeviceDetail;
 
-    setConditionGrade(ud?.device_condition ?? initialData.condition_grade ?? "");
-    setBatteryHealth(String(ud?.battery_health ?? initialData.battery_health ?? ""));
-    setImei(ud?.imei ?? initialData.imei ?? "");
-    setWarrantyDays(String(ud?.warranty_days ?? initialData.warranty_days ?? ""));
-    setBoxAvailable(ud?.box_available ?? (Number(initialData.box_available) === 1 || initialData.box_available === true));
-    setCableAvailable(ud?.cable_available ?? (Number(initialData.cable_available) === 1 || initialData.cable_available === true));
-    setChargerAvailable(ud?.charger_available ?? (Number(initialData.charger_available) === 1 || initialData.charger_available === true));
-    setHeadphonesAvailable(ud?.headphones_available ?? (Number(initialData.headphones_available) === 1 || initialData.headphones_available === true));
+    setConditionGrade(String(ud?.device_condition ?? productData.condition_grade ?? ""));
+    setBatteryHealth(String(ud?.battery_health ?? productData.battery_health ?? ""));
+    setImei(String(ud?.imei ?? productData.imei ?? ""));
+    setWarrantyDays(String(ud?.warranty_days ?? productData.warranty_days ?? ""));
+    setBoxAvailable(Boolean(ud?.box_available ?? (Number(productData.box_available) === 1 || productData.box_available === true)));
+    setCableAvailable(Boolean(ud?.cable_available ?? (Number(productData.cable_available) === 1 || productData.cable_available === true)));
+    setChargerAvailable(Boolean(ud?.charger_available ?? (Number(productData.charger_available) === 1 || productData.charger_available === true)));
+    setHeadphonesAvailable(Boolean(ud?.headphones_available ?? (Number(productData.headphones_available) === 1 || productData.headphones_available === true)));
 
-    const hydratedSpecs = normalizeSpecifications(initialData.specifications ?? initialData.specs);
+    const hydratedSpecs = normalizeSpecifications(productData.specifications ?? productData.specs);
     if (hydratedSpecs.length > 0) setSpecifications(hydratedSpecs);
   }, [initialData, dataLoading]);
 
@@ -296,9 +308,34 @@ export default function ProductForm({
       const [storesRes, categoriesRes, brandsRes] = await Promise.all([
         api.get("/stores"), api.get("/categories"), api.get("/brands"),
       ]);
-      const loadedStores = storesRes.data.data || storesRes.data;
-      const loadedCategories = categoriesRes.data.data || categoriesRes.data;
-      const loadedBrands = brandsRes.data.data || brandsRes.data;
+      const extractCollection = (raw: any, key: string): any[] => {
+        const candidates = [
+          raw?.data?.data,
+          raw?.data?.[key],
+          raw?.[key],
+          raw?.data,
+          raw,
+        ];
+        return candidates.find(Array.isArray) ?? [];
+      };
+      const loadedStores: Store[] = extractCollection(storesRes.data, "stores")
+        .map((item) => ({ ...item, id: Number(item?.id), name: String(item?.name ?? item?.label ?? "").trim() }))
+        .filter((item) => Number.isFinite(item.id) && item.name);
+      const loadedCategories: Category[] = extractCollection(categoriesRes.data, "categories")
+        .map((item) => ({
+          ...item,
+          id: Number(item?.id),
+          name: String(item?.name ?? item?.label ?? "").trim(),
+          parent_id: item?.parent_id == null ? undefined : Number(item.parent_id),
+        }))
+        .filter((item) => Number.isFinite(item.id) && item.name);
+      const loadedBrands: Brand[] = extractCollection(brandsRes.data, "brands")
+        .map((item) => ({ ...item, id: Number(item?.id), name: String(item?.name ?? item?.label ?? "").trim() }))
+        .filter((item) => Number.isFinite(item.id) && item.name);
+
+      if (loadedStores.length === 0) {
+        throw new Error("No valid stores returned by the API");
+      }
       formDataCache = { cacheKey: formCacheKey, stores: loadedStores, categories: loadedCategories, brands: loadedBrands };
       setStores(loadedStores);
       setCategories(loadedCategories);
@@ -445,57 +482,41 @@ export default function ProductForm({
   }) => {
     const selectedLabel = options.find((o) => o.value === value)?.label || "";
 
-    if (isIOS) {
-      return (
-        <>
-          <Pressable
-            style={[styles.iosDropdownButton, disabled && styles.iosDropdownDisabled]}
-            onPress={() => !disabled && setShowModal(true)}
-            disabled={disabled}
-          >
-            <Text style={[styles.iosDropdownText, !value && styles.placeholderText]}>
-              {selectedLabel || placeholder}
-            </Text>
-            <Ionicons name="chevron-down" size={18} color="#6b7280" />
-          </Pressable>
-          <Modal visible={showModal} transparent animationType="fade" onRequestClose={() => setShowModal(false)}>
-            <Pressable style={styles.modalOverlay} onPress={() => setShowModal(false)}>
-              <View style={styles.dropdownModal}>
-                <Text style={styles.dropdownTitle}>{label}</Text>
-                <ScrollView>
-                  {options.map((opt) => (
-                    <TouchableOpacity
-                      key={opt.value}
-                      style={[styles.dropdownItem, value === opt.value && styles.dropdownItemSelected]}
-                      onPress={() => { onSelect(opt.value); setShowModal(false); }}
-                    >
-                      <Text style={[styles.dropdownItemText, value === opt.value && styles.dropdownItemTextSelected]}>
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            </Pressable>
-          </Modal>
-        </>
-      );
-    }
-
     return (
-      <View style={[styles.pickerWrapper, disabled && { opacity: 0.6 }]}> 
-        <Picker
-          selectedValue={value}
-          onValueChange={onSelect}
-          style={styles.picker}
-          enabled={!disabled}
+      <>
+        <Pressable
+          style={[styles.iosDropdownButton, disabled && styles.iosDropdownDisabled]}
+          onPress={() => !disabled && setShowModal(true)}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityState={{ disabled, expanded: showModal }}
         >
-          <Picker.Item label={placeholder} value="" color="#9ca3af" />
-          {options.map((opt) => (
-            <Picker.Item key={opt.value} label={opt.label} value={opt.value} color="#111827" />
-          ))}
-        </Picker>
-      </View>
+          <Text style={[styles.iosDropdownText, !value && styles.placeholderText]}>
+            {selectedLabel || placeholder}
+          </Text>
+          <Ionicons name="chevron-down" size={18} color="#6b7280" />
+        </Pressable>
+        <Modal visible={showModal} transparent animationType="fade" onRequestClose={() => setShowModal(false)}>
+          <Pressable style={styles.modalOverlay} onPress={() => setShowModal(false)}>
+            <View style={styles.dropdownModal}>
+              <Text style={styles.dropdownTitle}>{label}</Text>
+              <ScrollView keyboardShouldPersistTaps="handled">
+                {options.map((opt) => (
+                  <TouchableOpacity
+                    key={opt.value}
+                    style={[styles.dropdownItem, value === opt.value && styles.dropdownItemSelected]}
+                    onPress={() => { onSelect(opt.value); setShowModal(false); }}
+                  >
+                    <Text style={[styles.dropdownItemText, value === opt.value && styles.dropdownItemTextSelected]}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          </Pressable>
+        </Modal>
+      </>
     );
   };
 

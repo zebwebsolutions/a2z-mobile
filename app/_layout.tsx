@@ -3,16 +3,13 @@ import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
   ThemeProvider,
-  DarkTheme,
   DefaultTheme,
 } from '@react-navigation/native';
 import { View, ActivityIndicator } from 'react-native';
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuthStore } from '@/src/store/auth.store';
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   const router = useRouter();
   const segments = useSegments();
 
@@ -51,19 +48,19 @@ export default function RootLayout() {
           flex: 1,
           justifyContent: 'center',
           alignItems: 'center',
-          backgroundColor: colorScheme === 'dark' ? '#000' : '#fff',
+          backgroundColor: '#fff',
         }}
       >
         <ActivityIndicator
           size="large"
-          color={colorScheme === 'dark' ? '#fff' : '#000'}
+          color="#000"
         />
       </View>
     );
   }
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={DefaultTheme}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="auth/login" />
@@ -79,7 +76,7 @@ export default function RootLayout() {
         <Stack.Screen name="products/[id]" />
         <Stack.Screen name="products/new" />
       </Stack>
-      <StatusBar style="auto" />
+      <StatusBar style="dark" />
     </ThemeProvider>
   );
 }

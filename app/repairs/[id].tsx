@@ -16,6 +16,7 @@ import {
   fetchRepair,
   updateRepair,
 } from '@/src/services/repair.service';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 type RepairStatus =
   | 'pending'
@@ -24,10 +25,17 @@ type RepairStatus =
   | 'delivered'
   | 'cancelled';
 
+function formatRepairDate(value?: string) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString();
+}
+
 export default function RepairDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const isDark = useColorScheme() === 'dark';
 
   const [repair, setRepair] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -64,8 +72,8 @@ export default function RepairDetailScreen() {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" />
+      <View style={[styles.center, isDark && styles.containerDark]}>
+        <ActivityIndicator size="large" color={isDark ? '#fff' : '#2563eb'} />
       </View>
     );
   }
@@ -74,43 +82,65 @@ export default function RepairDetailScreen() {
     <ScrollView
       contentContainerStyle={[
         styles.container,
+        isDark && styles.containerDark,
         { paddingTop: insets.top + 8 },
       ]}
     >
       <Pressable style={styles.topBack} onPress={() => router.back()}>
-        <Ionicons name="chevron-back" size={18} color="#111" />
-        <Text style={styles.topBackText}>Back</Text>
+        <Ionicons name="chevron-back" size={18} color={isDark ? '#f9fafb' : '#111827'} />
+        <Text style={[styles.topBackText, isDark && styles.textPrimaryDark]}>Back</Text>
       </Pressable>
 
-      <Text style={styles.title}>Repair #{repair.id}</Text>
+      <Text style={[styles.title, isDark && styles.textPrimaryDark]}>Repair #{repair.id}</Text>
+
+      {(formatRepairDate(repair.created_at) || formatRepairDate(repair.updated_at)) && (
+        <View style={[styles.section, isDark && styles.sectionDark]}>
+          {formatRepairDate(repair.created_at) && (
+            <>
+              <Text style={[styles.label, isDark && styles.labelDark]}>Created</Text>
+              <Text style={[styles.value, isDark && styles.textPrimaryDark]}>
+                {formatRepairDate(repair.created_at)}
+              </Text>
+            </>
+          )}
+          {formatRepairDate(repair.updated_at) && (
+            <>
+              <Text style={[styles.label, styles.updatedLabel, isDark && styles.labelDark]}>Updated</Text>
+              <Text style={[styles.value, isDark && styles.textPrimaryDark]}>
+                {formatRepairDate(repair.updated_at)}
+              </Text>
+            </>
+          )}
+        </View>
+      )}
 
       {/* CUSTOMER */}
-      <View style={styles.section}>
-        <Text style={styles.label}>Customer</Text>
-        <Text style={styles.value}>{repair.customer_name}</Text>
-        <Text style={styles.value}>{repair.customer_phone}</Text>
+      <View style={[styles.section, isDark && styles.sectionDark]}>
+        <Text style={[styles.label, isDark && styles.labelDark]}>Customer</Text>
+        <Text style={[styles.value, isDark && styles.textPrimaryDark]}>{repair.customer_name}</Text>
+        <Text style={[styles.value, isDark && styles.textPrimaryDark]}>{repair.customer_phone}</Text>
       </View>
 
       {/* DEVICE */}
-      <View style={styles.section}>
-        <Text style={styles.label}>Device</Text>
-        <Text style={styles.value}>{repair.device_model}</Text>
+      <View style={[styles.section, isDark && styles.sectionDark]}>
+        <Text style={[styles.label, isDark && styles.labelDark]}>Device</Text>
+        <Text style={[styles.value, isDark && styles.textPrimaryDark]}>{repair.device_model}</Text>
         {repair.imei && (
-          <Text style={styles.value}>IMEI: {repair.imei}</Text>
+          <Text style={[styles.value, isDark && styles.textPrimaryDark]}>IMEI: {repair.imei}</Text>
         )}
       </View>
 
       {/* ISSUE */}
-      <View style={styles.section}>
-        <Text style={styles.label}>Problem</Text>
-        <Text style={styles.value}>
+      <View style={[styles.section, isDark && styles.sectionDark]}>
+        <Text style={[styles.label, isDark && styles.labelDark]}>Problem</Text>
+        <Text style={[styles.value, isDark && styles.textPrimaryDark]}>
           {repair.problem_description}
         </Text>
       </View>
 
       {/* STATUS */}
-      <View style={styles.section}>
-        <Text style={styles.label}>Status</Text>
+      <View style={[styles.section, isDark && styles.sectionDark]}>
+        <Text style={[styles.label, isDark && styles.labelDark]}>Status</Text>
 
         <View style={styles.statusRow}>
           {(
@@ -128,12 +158,14 @@ export default function RepairDetailScreen() {
               onPress={() => changeStatus(s)}
               style={[
                 styles.statusBtn,
+                isDark && styles.statusBtnDark,
                 repair.status === s && styles.activeStatus,
               ]}
             >
               <Text
                 style={[
                   styles.statusText,
+                  isDark && styles.labelDark,
                   repair.status === s && styles.activeText,
                 ]}
               >
@@ -145,9 +177,9 @@ export default function RepairDetailScreen() {
       </View>
 
       {/* COST */}
-      <View style={styles.section}>
-        <Text style={styles.label}>Total Cost</Text>
-        <Text style={styles.value}>
+      <View style={[styles.section, isDark && styles.sectionDark]}>
+        <Text style={[styles.label, isDark && styles.labelDark]}>Total Cost</Text>
+        <Text style={[styles.value, isDark && styles.textPrimaryDark]}>
           {Number(repair.total_cost || 0).toFixed(2)} KWD
         </Text>
       </View>
@@ -158,8 +190,13 @@ export default function RepairDetailScreen() {
 
 const styles = StyleSheet.create({
   container: {
+    flexGrow: 1,
     padding: 16,
     paddingBottom: 40,
+    backgroundColor: '#f8fafc',
+  },
+  containerDark: {
+    backgroundColor: '#0b1220',
   },
   center: {
     flex: 1,
@@ -187,6 +224,15 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: 18,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+  },
+  sectionDark: {
+    backgroundColor: '#111827',
+    borderColor: '#374151',
   },
   label: {
     fontSize: 13,
@@ -194,9 +240,13 @@ const styles = StyleSheet.create({
     color: '#374151',
     marginBottom: 6,
   },
+  updatedLabel: {
+    marginTop: 10,
+  },
   value: {
     fontSize: 15,
     marginBottom: 2,
+    color: '#111827',
   },
   statusRow: {
     flexDirection: 'row',
@@ -210,6 +260,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#ddd',
   },
+  statusBtnDark: {
+    borderColor: '#4b5563',
+  },
   activeStatus: {
     backgroundColor: '#2563eb',
     borderColor: '#2563eb',
@@ -221,5 +274,11 @@ const styles = StyleSheet.create({
   },
   activeText: {
     color: '#fff',
+  },
+  textPrimaryDark: {
+    color: '#f9fafb',
+  },
+  labelDark: {
+    color: '#d1d5db',
   },
 });

@@ -12,6 +12,8 @@ import {
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
 
 import { createRepair } from '@/src/services/repair.service';
 
@@ -101,12 +103,27 @@ export default function NewRepairScreen() {
   const selectedStatus = statuses.find((s) => s.value === status);
 
   return (
-    <ScrollView
-      contentContainerStyle={[
-        styles.container,
-        { paddingTop: insets.top + 8 },
-      ]}
-    >
+    <View style={styles.screen}>
+      <StatusBar style="dark" />
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={[
+          styles.container,
+          { paddingTop: insets.top + 8 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+      <Pressable
+        style={styles.topBack}
+        onPress={() => router.back()}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+      >
+        <Ionicons name="chevron-back" size={20} color="#111827" />
+        <Text style={styles.topBackText}>Back</Text>
+      </Pressable>
+
       <Text style={styles.title}>New Repair</Text>
 
       {/* STORE DROPDOWN */}
@@ -296,29 +313,57 @@ export default function NewRepairScreen() {
       <Pressable style={styles.saveBtn} onPress={submit}>
         <Text style={styles.saveText}>Save Repair</Text>
       </Pressable>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: '#fff',
+  },
+  scrollView: {
+    flex: 1,
+    backgroundColor: '#fff',
+  },
   container: {
+    flexGrow: 1,
     padding: 16,
     paddingBottom: 40,
+    backgroundColor: '#fff',
+  },
+  topBack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingRight: 12,
+    marginBottom: 8,
+  },
+  topBackText: {
+    marginLeft: 2,
+    fontSize: 16,
+    color: '#111827',
+    fontWeight: '600',
   },
   title: {
     fontSize: 22,
     fontWeight: '700',
     marginBottom: 16,
+    color: '#111827',
   },
   label: {
     fontWeight: '600',
     marginBottom: 6,
     marginTop: 10,
+    color: '#111827',
   },
   section: {
     marginTop: 20,
     marginBottom: 6,
     fontWeight: '600',
+    color: '#111827',
   },
   row: {
     flexDirection: 'row',
@@ -332,6 +377,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 12,
     backgroundColor: '#fff',
+    color: '#111827',
   },
   partName: {
     flex: 0.6,
